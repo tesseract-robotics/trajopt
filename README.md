@@ -32,7 +32,7 @@ At the moment, the following solvers are supported:
 - `PIQP` (proximal interior point method, BSD2 license)
 - `qpOASES` (active set, LGPL 2.1 license)
 
-`OSQP`, `qpOASES` and `PIQP` are pulled automatically from their source distribution when needed. `PIQP` must be 0.7.0 or newer. `Gurobi` needs to be installed in the system.
+`OSQP`, `qpOASES` and `PIQP` are pulled automatically from their source distribution when needed. `PIQP` must be 0.8.0 or newer. `Gurobi` needs to be installed in the system.
 To compile with `Gurobi` support, a `GUROBI_HOME` variable needs to be defined.
 A problem selects its solver through `convex_solver`. `AUTO_SOLVER` is the default: it uses the solver named by the `TRAJOPT_CONVEX_SOLVER` environment variable if set, and otherwise the first available of `GUROBI`, `OSQP`, `QPOASES`, `PIQP`. Possible values of both are `GUROBI`, `OSQP`, `QPOASES`, `PIQP`, `AUTO_SOLVER`.
 
