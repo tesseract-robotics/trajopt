@@ -41,6 +41,7 @@ bool SQPParameters::operator==(const SQPParameters& rhs) const
   equal &= (max_iter == rhs.max_iter);
   equal &= tesseract::common::almostEqualRelativeAndAbs(trust_shrink_ratio, rhs.trust_shrink_ratio, max_diff);
   equal &= tesseract::common::almostEqualRelativeAndAbs(trust_expand_ratio, rhs.trust_expand_ratio, max_diff);
+  equal &= (trust_shrink_to_step == rhs.trust_shrink_to_step);
   equal &= tesseract::common::almostEqualRelativeAndAbs(cnt_tolerance, rhs.cnt_tolerance, max_diff);
   equal &=
       tesseract::common::almostEqualRelativeAndAbs(max_merit_coeff_increases, rhs.max_merit_coeff_increases, max_diff);

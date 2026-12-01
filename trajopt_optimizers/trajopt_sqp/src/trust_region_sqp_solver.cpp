@@ -33,8 +33,10 @@
 #include <trajopt_sqp/sqp_callback.h>
 
 #include <tesseract/common/logging.h>
+#include <algorithm>
 #include <chrono>
 #include <cassert>
+#include <cmath>
 
 namespace trajopt_sqp
 {
@@ -46,6 +48,20 @@ double meritValue(const Eigen::VectorXd& costs,
                   const Eigen::VectorXd& merit_error_coeffs)
 {
   return costs.sum() + violations.weighted.dot(merit_error_coeffs);
+}
+
+/** @brief The step from @p from to @p to in the box's own norm, max_i |to_i - from_i| / box_i, capped at 1 */
+double boxFraction(const Eigen::Ref<const Eigen::VectorXd>& to,
+                   const Eigen::Ref<const Eigen::VectorXd>& from,
+                   const Eigen::Ref<const Eigen::VectorXd>& box)
+{
+  double fraction = 0;
+  for (Eigen::Index i = 0; i < box.size(); ++i)
+  {
+    if (box[i] > 0)
+      fraction = std::max(fraction, std::abs(to[i] - from[i]) / box[i]);
+  }
+  return std::min(fraction, 1.0);
 }
 }  // namespace
 
@@ -355,7 +371,15 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
     // This happens if the exact solution got worse or if the QP approximation deviates from the exact by too much
     if (results_.exact_merit_improve < 0 || results_.merit_improve_ratio < params.improve_ratio_threshold)
     {
-      qp_problem->scaleBoxSize(params.trust_shrink_ratio);
+      // With trust_shrink_to_step, shrink the part of the box the rejected step used; a zero step shrinks the whole box
+      double shrink = params.trust_shrink_ratio;
+      if (params.trust_shrink_to_step)
+      {
+        const double fraction = boxFraction(results_.new_var_vals, results_.best_var_vals, qp_problem->getBoxSize());
+        if (fraction > 0)
+          shrink *= fraction;
+      }
+      qp_problem->scaleBoxSize(shrink);
       qp_solver->updateBounds(qp_problem->getBoundsLower(), qp_problem->getBoundsUpper());
       results_.box_size = qp_problem->getBoxSize();
 
