@@ -118,6 +118,12 @@ struct SQPParameters
    * 10.5.2.
    */
   bool trust_shrink_to_step = false;
+  /**
+   * @brief If true, each trust-region entry is capped at its variable's range (upper minus lower bound)
+   * @details A larger entry gives the same QP bounds, so the cap leaves each QP unchanged; later trust-region updates
+   * start from the capped entry. Only TrajOptQPProblem caps, and never a variable with an infinite bound.
+   */
+  bool trust_box_cap_at_variable_range = false;
 
   /** @brief Any constraint at or under this value is not considered a violation */
   double cnt_tolerance = 1e-4;

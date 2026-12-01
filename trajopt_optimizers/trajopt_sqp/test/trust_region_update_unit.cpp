@@ -1,6 +1,6 @@
 /**
  * @file trust_region_update_unit.cpp
- * @brief Tests how TrustRegionSQPSolver resizes the trust region after a rejected step
+ * @brief Tests how TrustRegionSQPSolver resizes the trust region
  *
  * @author Roelof Oomen
  * @date December 1, 2026
@@ -28,6 +28,7 @@ TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <tesseract/common/logging.h>
 TRAJOPT_IGNORE_WARNINGS_POP
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -49,14 +50,15 @@ TRAJOPT_IGNORE_WARNINGS_POP
 
 namespace
 {
-/** @brief Two variables in [-1, 1], starting at 0 and pulled toward (0.8, -0.3) by a squared cost */
-std::shared_ptr<trajopt_sqp::TrajOptQPProblem> makeProblem()
+/** @brief Two variables, in [-1, 1] by default, starting at start and pulled toward (0.8, -0.3) by a squared cost */
+std::shared_ptr<trajopt_sqp::TrajOptQPProblem>
+makeProblem(const std::vector<trajopt_ifopt::Bounds>& bounds =
+                std::vector<trajopt_ifopt::Bounds>(2, trajopt_ifopt::Bounds(-1.0, 1.0)),
+            const Eigen::Vector2d& start = Eigen::Vector2d::Zero())
 {
   auto node = std::make_unique<trajopt_ifopt::Node>("Joints");
   const std::vector<std::string> names{ "j0", "j1" };
-  const std::vector<trajopt_ifopt::Bounds> bounds(2, trajopt_ifopt::Bounds(-1.0, 1.0));
-  const std::shared_ptr<const trajopt_ifopt::Var> var =
-      node->addVar("position", names, Eigen::Vector2d::Zero(), bounds);
+  const std::shared_ptr<const trajopt_ifopt::Var> var = node->addVar("position", names, start, bounds);
   std::vector<std::unique_ptr<trajopt_ifopt::Node>> nodes;
   nodes.push_back(std::move(node));
   auto variables = std::make_shared<trajopt_ifopt::NodesVariables>("trajectory", std::move(nodes));
@@ -79,7 +81,8 @@ trajopt_sqp::TrustRegionSQPSolver makeSolver(std::shared_ptr<trajopt_sqp::QPSolv
   return solver;
 }
 
-/** @brief Records the box and the step of each successful QP solve, and stops the solve after max_solves of them */
+/** @brief Records the box, the step and the variable bounds of each successful QP solve, and stops the solve after
+ * max_solves of them */
 class StepRecorder : public trajopt_sqp::SQPCallback
 {
 public:
@@ -103,6 +106,9 @@ public:
 private:
   std::size_t max_solves_;
 };
+
+/** @brief j0 in [-1, 1], a range of 2, and j1 unbounded */
+const std::vector<trajopt_ifopt::Bounds> kCappedBounds{ trajopt_ifopt::Bounds(-1.0, 1.0), trajopt_ifopt::NoBound };
 
 /** @brief Solves with OSQP but returns the start point (0, 0), a zero step */
 class ZeroStepSolver : public trajopt_sqp::test::ScriptedQPSolver
@@ -198,4 +204,75 @@ TEST_F(TrustRegionUpdate, ZeroStepShrinksTheOldBox)  // NOLINT
   ASSERT_EQ(recorder->boxes.size(), 2);
   EXPECT_TRUE(recorder->steps[0].isZero());
   EXPECT_TRUE(recorder->boxes[1].isApproxToConstant(2.5));
+}
+
+TEST_F(TrustRegionUpdate, BoxCapStopsExpansionAtTheVariableRange)  // NOLINT
+{
+  std::vector<Eigen::VectorXd> lower;
+  std::vector<Eigen::VectorXd> upper;
+  for (const bool cap : { false, true })
+  {
+    SCOPED_TRACE(cap ? "capped" : "uncapped");
+    auto solver = makeSolver(std::make_shared<trajopt_sqp::OSQPEigenSolver>(), false);
+    solver.params.initial_trust_box_size = 1;
+    solver.params.trust_expand_ratio = 4;
+    solver.params.trust_box_cap_at_variable_range = cap;
+    auto recorder = std::make_shared<StepRecorder>(2);
+    solver.registerCallback(recorder);
+    auto qp = makeProblem(kCappedBounds);
+    solver.solve(qp);
+
+    // The step to the target is accepted, and the next QP, which predicts no improvement, ends the solve unevaluated
+    ASSERT_EQ(recorder->boxes.size(), 1);
+    EXPECT_TRUE(recorder->boxes[0].isApproxToConstant(1));
+
+    // The accepted step expands the box from 1 to 4, past j0's range of 2
+    const Eigen::VectorXd& box = solver.getResults().box_size;
+    EXPECT_NEAR(box[0], cap ? 2.0 : 4.0, 1e-12);
+    EXPECT_NEAR(box[1], 4.0, 1e-12);
+    lower.push_back(qp->getBoundsLower());
+    upper.push_back(qp->getBoundsUpper());
+  }
+
+  // The last QP, solved in the expanded box, is the same with and without the cap
+  EXPECT_TRUE(lower[0] == lower[1]);
+  EXPECT_TRUE(upper[0] == upper[1]);
+}
+
+TEST_F(TrustRegionUpdate, BoxCapLeavesTheQPBoundsUnchanged)  // NOLINT
+{
+  // An iterate at a limit needs the whole range to reach the other limit; one outside its limits is clamped first
+  for (const Eigen::Vector2d& start : { Eigen::Vector2d(-1, 0), Eigen::Vector2d(0.5, 0), Eigen::Vector2d(3, 0) })
+  {
+    SCOPED_TRACE("start " + std::to_string(start[0]));
+    auto uncapped = makeProblem(kCappedBounds, start);
+    auto capped = makeProblem(kCappedBounds, start);
+    capped->setBoxCapAtVariableRange(true);
+    for (const double box : { 1.5, 2.0, 10.0 })
+    {
+      SCOPED_TRACE("box " + std::to_string(box));
+      uncapped->setBoxSize(Eigen::Vector2d::Constant(box));
+      capped->setBoxSize(Eigen::Vector2d::Constant(box));
+      EXPECT_NEAR(capped->getBoxSize()[0], std::min(box, 2.0), 1e-12);
+      EXPECT_NEAR(capped->getBoxSize()[1], box, 1e-12);
+      EXPECT_TRUE(capped->getBoundsLower() == uncapped->getBoundsLower());
+      EXPECT_TRUE(capped->getBoundsUpper() == uncapped->getBoundsUpper());
+    }
+  }
+}
+
+TEST_F(TrustRegionUpdate, PenaltyIncreaseRestartsFromTheLargestBoxEntry)  // NOLINT
+{
+  auto solver = makeSolver(std::make_shared<trajopt_sqp::OSQPEigenSolver>(), false);
+  solver.params.trust_box_cap_at_variable_range = true;
+  auto qp = makeProblem(kCappedBounds);
+  solver.init(qp);
+  // The box of 10 is capped at j0's range of 2
+  EXPECT_TRUE(solver.getResults().box_size.isApprox(Eigen::Vector2d(2, 10), 1e-12));
+
+  // The restart sets every entry to the largest one, at least the floor, and caps it again
+  solver.adjustPenalty();
+  const double floor = solver.params.min_trust_box_size / solver.params.trust_shrink_ratio * 1.5;
+  const double restart = std::max(10.0, floor);
+  EXPECT_TRUE(solver.getResults().box_size.isApprox(Eigen::Vector2d(2, restart), 1e-12));
 }
