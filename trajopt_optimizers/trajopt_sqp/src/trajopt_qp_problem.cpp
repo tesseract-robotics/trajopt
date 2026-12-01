@@ -10,6 +10,8 @@
 #include <utility>
 #include <iostream>
 #include <cassert>
+#include <cmath>
+#include <limits>
 
 /**
  * In the previous version of trajopt it handled hinge cost and absolute costs differently.
@@ -430,6 +432,12 @@ struct TrajOptQPProblem::Implementation
   /** @brief Box size - constraint is set at current_val +/- box_size */
   Eigen::VectorXd box_size;
 
+  /** @brief Upper bound on each box entry, its variable's range (infinite when unbounded) */
+  Eigen::VectorXd max_box_size;
+
+  /** @brief Whether setBoxSize() and scaleBoxSize() cap each box entry at max_box_size */
+  bool cap_box_at_variable_range{ false };
+
   /** @brief Whether a constraint set's raw violation is the sum of its rows, or else the largest of them */
   bool sum_constraint_set_violations{ true };
 
@@ -773,6 +781,14 @@ void TrajOptQPProblem::Implementation::setup()
     const auto& b = var_bounds[static_cast<std::size_t>(i)];
     var_bounds_lower[i] = b.getLower();
     var_bounds_upper[i] = b.getUpper();
+  }
+
+  // A larger entry gives the same QP bounds, see updateNLPVariableBounds
+  max_box_size.resize(cvp.n_nlp_vars);
+  for (Eigen::Index i = 0; i < cvp.n_nlp_vars; ++i)
+  {
+    const double range = var_bounds_upper[i] - var_bounds_lower[i];
+    max_box_size[i] = std::isfinite(range) ? range : std::numeric_limits<double>::infinity();
   }
 
   // The infos above were cleared, so update() has to fill them for the fixed-size sets too
@@ -1188,6 +1204,8 @@ ConstraintViolations TrajOptQPProblem::Implementation::getExactConstraintViolati
 void TrajOptQPProblem::Implementation::scaleBoxSize(double& scale)
 {
   box_size = box_size * scale;
+  if (cap_box_at_variable_range && max_box_size.size() == box_size.size())
+    box_size = box_size.cwiseMin(max_box_size);
   updateNLPVariableBounds(variables->getValues());
 }
 
@@ -1195,6 +1213,8 @@ void TrajOptQPProblem::Implementation::setBoxSize(const Eigen::Ref<const Eigen::
 {
   assert(values.size() == variables->getRows());
   box_size = values;
+  if (cap_box_at_variable_range && max_box_size.size() == box_size.size())
+    box_size = box_size.cwiseMin(max_box_size);
   updateNLPVariableBounds(variables->getValues());
 }
 
@@ -1328,6 +1348,8 @@ void TrajOptQPProblem::setConstraintMeritCoeff(const Eigen::Ref<const Eigen::Vec
 }
 
 void TrajOptQPProblem::setSumConstraintSetViolations(bool sum) { impl_->sum_constraint_set_violations = sum; }
+
+void TrajOptQPProblem::setBoxCapAtVariableRange(bool cap) { impl_->cap_box_at_variable_range = cap; }
 
 void TrajOptQPProblem::print() const { std::as_const<Implementation>(*impl_).print(); }
 
