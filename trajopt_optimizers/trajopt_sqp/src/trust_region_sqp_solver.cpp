@@ -33,8 +33,10 @@
 #include <trajopt_sqp/sqp_callback.h>
 
 #include <tesseract/common/logging.h>
+#include <algorithm>
 #include <chrono>
 #include <cassert>
+#include <cmath>
 
 namespace trajopt_sqp
 {
@@ -46,6 +48,20 @@ double meritValue(const Eigen::VectorXd& costs,
                   const Eigen::VectorXd& merit_error_coeffs)
 {
   return costs.sum() + violations.weighted.dot(merit_error_coeffs);
+}
+
+/** @brief The step from @p from to @p to in the box's own norm, max_i |to_i - from_i| / box_i, capped at 1 */
+double boxFraction(const Eigen::Ref<const Eigen::VectorXd>& to,
+                   const Eigen::Ref<const Eigen::VectorXd>& from,
+                   const Eigen::Ref<const Eigen::VectorXd>& box)
+{
+  double fraction = 0;
+  for (Eigen::Index i = 0; i < box.size(); ++i)
+  {
+    if (box[i] > 0)
+      fraction = std::max(fraction, std::abs(to[i] - from[i]) / box[i]);
+  }
+  return std::min(fraction, 1.0);
 }
 }  // namespace
 
@@ -66,6 +82,7 @@ bool TrustRegionSQPSolver::init(QPProblem::Ptr qp_prob)
   results_.best_costs = qp_problem->getExactCosts();
 
   qp_problem->setSumConstraintSetViolations(params.sum_constraint_set_violations);
+  qp_problem->setBoxCapAtVariableRange(params.trust_box_cap_at_variable_range);
   results_.best_constraint_violations = qp_problem->getExactConstraintViolations();
 
   setBoxSize(params.initial_trust_box_size);
@@ -210,7 +227,7 @@ void TrustRegionSQPSolver::adjustPenalty()
     TESSERACT_LOG_DEBUG("Not all constraints are satisfied. Increasing constraint penalties uniformly");
     results_.merit_error_coeffs *= params.merit_coeff_increase_ratio;
   }
-  setBoxSize(fmax(results_.box_size[0], params.min_trust_box_size / params.trust_shrink_ratio * 1.5));
+  setBoxSize(fmax(results_.box_size.maxCoeff(), params.min_trust_box_size / params.trust_shrink_ratio * 1.5));
   constraintMeritCoeffChanged();
 }
 
@@ -304,7 +321,7 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
         qp_solver->updateBounds(qp_problem->getBoundsLower(), qp_problem->getBoundsUpper());
         results_.box_size = qp_problem->getBoxSize();
 
-        TESSERACT_LOG_DEBUG("Shrunk trust region. New box size: {:.4f}", results_.box_size[0]);
+        TESSERACT_LOG_DEBUG("Shrunk trust region. New box size: {:.4f}", results_.box_size.maxCoeff());
         continue;
       }
 
@@ -315,7 +332,7 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
         qp_solver->updateBounds(qp_problem->getBoundsLower(), qp_problem->getBoundsUpper());
         results_.box_size = qp_problem->getBoxSize();
 
-        TESSERACT_LOG_DEBUG("Shrunk trust region to minimum. New box size: {:.4f}", results_.box_size[0]);
+        TESSERACT_LOG_DEBUG("Shrunk trust region to minimum. New box size: {:.4f}", results_.box_size.maxCoeff());
         continue;
       }
 
@@ -355,11 +372,19 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
     // This happens if the exact solution got worse or if the QP approximation deviates from the exact by too much
     if (results_.exact_merit_improve < 0 || results_.merit_improve_ratio < params.improve_ratio_threshold)
     {
-      qp_problem->scaleBoxSize(params.trust_shrink_ratio);
+      // With trust_shrink_to_step, shrink the part of the box the rejected step used; a zero step shrinks the whole box
+      double shrink = params.trust_shrink_ratio;
+      if (params.trust_shrink_to_step)
+      {
+        const double fraction = boxFraction(results_.new_var_vals, results_.best_var_vals, qp_problem->getBoxSize());
+        if (fraction > 0)
+          shrink *= fraction;
+      }
+      qp_problem->scaleBoxSize(shrink);
       qp_solver->updateBounds(qp_problem->getBoundsLower(), qp_problem->getBoundsUpper());
       results_.box_size = qp_problem->getBoxSize();
 
-      TESSERACT_LOG_DEBUG("Shrunk trust region. new box size: {:.4f}", results_.box_size[0]);
+      TESSERACT_LOG_DEBUG("Shrunk trust region. new box size: {:.4f}", results_.box_size.maxCoeff());
     }
     else
     {
@@ -381,7 +406,7 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
       qp_problem->scaleBoxSize(params.trust_expand_ratio);
       qp_solver->updateBounds(qp_problem->getBoundsLower(), qp_problem->getBoundsUpper());
       results_.box_size = qp_problem->getBoxSize();
-      TESSERACT_LOG_DEBUG("Expanded trust region. new box size: {:.4f}", results_.box_size[0]);
+      TESSERACT_LOG_DEBUG("Expanded trust region. new box size: {:.4f}", results_.box_size.maxCoeff());
       return;
     }
   }  // Trust region loop
@@ -477,7 +502,7 @@ void TrustRegionSQPSolver::printStepInfo() const
   std::printf("| %s %s (Box Size: %-3.9f) %s |\n",
               std::string(26, ' ').c_str(),
               "Iteration",
-              results_.box_size(0),
+              results_.box_size.maxCoeff(),
               std::string(27, ' ').c_str());
   std::printf("| %s |\n", std::string(88, '-').c_str());
   std::printf("| %14s: %-4d | %14s: %-4d | %15s: %-3d | %14s: %-3d |\n",
