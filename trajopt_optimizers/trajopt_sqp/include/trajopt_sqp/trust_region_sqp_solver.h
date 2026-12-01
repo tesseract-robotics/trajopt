@@ -74,8 +74,11 @@ public:
   /**
    * @brief The SQPSolver reported convergence but the constraints are not satisfied so this function
    * is used to increases the penalty on the constraints.
+   * @details Each merit coefficient is raised within its budget, see SQPParameters::max_merit_coeff_increases; under
+   * SQPParameters::inflate_constraints_individually only the violated ones are raised
+   * @return True if a coefficient was raised, so another penalty iteration should run
    */
-  void adjustPenalty();
+  bool adjustPenalty();
 
   /**
    * @brief Run trust region loop which calls stepOptimization adjusting box size

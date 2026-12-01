@@ -164,6 +164,39 @@ TEST_F(SQPIterationCap, EachPenaltyIterationGetsItsOwnIterationBudget)  // NOLIN
   EXPECT_NEAR(solver.getResults().best_var_vals[0], 0.09, 1e-3);
 }
 
+TEST_F(SQPIterationCap, ALateViolatedConstraintGetsItsFullPenaltyBudget)  // NOLINT
+{
+  // x is pulled toward 0, the unreachable pin x = 5 and the limit x <= 0.2. The pin's coefficient goes 0.1, 1, 10. At
+  // 1 it drags x past the limit, which is raised from then on, and the limit holds again once its coefficient
+  // matches the pin's
+  auto solver = makeSolver();
+  solver.params.initial_merit_error_coeff = 0.1;
+  solver.params.merit_coeff_increase_ratio = 10;
+  solver.params.max_merit_coeff_increases = 2;
+  solver.params.inflate_constraints_individually = true;
+  solver.solve(makeProblem(5.0, 0.0, 1.0, 0.2));
+
+  const trajopt_sqp::SQPResults& results = solver.getResults();
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kPenaltyIterationLimit);
+  // The limit is raised a penalty iteration later than the pin, so the solve runs one past the global count
+  EXPECT_EQ(results.penalty_iteration, 3);
+  EXPECT_EQ(results.merit_coeff_increases, Eigen::Vector2i(2, 2));
+  EXPECT_NEAR(results.merit_error_coeffs[0], 10.0, 1e-12);
+  EXPECT_NEAR(results.merit_error_coeffs[1], 10.0, 1e-12);
+  EXPECT_GT(results.best_constraint_violations.raw[0], solver.params.cnt_tolerance);
+  EXPECT_LE(results.best_constraint_violations.raw[1], solver.params.cnt_tolerance);
+}
+
+TEST_F(SQPIterationCap, AFeasibleSolveRaisesNothing)  // NOLINT
+{
+  auto solver = makeSolver();
+  solver.solve(makeProblem(0.5, 0.8, 1.0, 0.9));
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+  EXPECT_EQ(solver.getResults().penalty_iteration, 0);
+  EXPECT_EQ(solver.getResults().merit_error_coeffs, Eigen::Vector2d::Constant(solver.params.initial_merit_error_coeff));
+  EXPECT_EQ(solver.getResults().merit_coeff_increases, Eigen::Vector2i::Zero());
+}
+
 TEST_F(SQPIterationCap, GlobalInflationRaisesMaxMeritCoeffIncreasesTimes)  // NOLINT
 {
   // The pin x = 5 is unreachable, so every penalty iteration ends infeasible
@@ -177,6 +210,7 @@ TEST_F(SQPIterationCap, GlobalInflationRaisesMaxMeritCoeffIncreasesTimes)  // NO
   EXPECT_EQ(solver.getStatus(), SQPStatus::kPenaltyIterationLimit);
   EXPECT_EQ(solver.getResults().penalty_iteration, 2);
   // Every unit is raised together, and not after the last penalty iteration
+  EXPECT_EQ(solver.getResults().merit_coeff_increases, Eigen::Vector2i(2, 2));
   EXPECT_NEAR(solver.getResults().merit_error_coeffs[0], 10.0, 1e-12);
   EXPECT_NEAR(solver.getResults().merit_error_coeffs[1], 10.0, 1e-12);
 }
@@ -199,6 +233,7 @@ TEST_F(SQPIterationCap, ZeroPenaltyBudgetRunsOnePenaltyIteration)  // NOLINT
     EXPECT_GT(solver.getResults().overall_iteration, 0);
     EXPECT_EQ(solver.getResults().penalty_iteration, 0);
     EXPECT_EQ(solver.getResults().merit_error_coeffs[0], solver.params.initial_merit_error_coeff);
+    EXPECT_EQ(solver.getResults().merit_coeff_increases[0], 0);
   }
 }
 

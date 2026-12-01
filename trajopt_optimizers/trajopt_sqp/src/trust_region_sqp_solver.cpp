@@ -155,7 +155,7 @@ void TrustRegionSQPSolver::solve(const QPProblem::Ptr& qp_problem)
     return;
   }
 
-  // Penalty Iteration Loop; it ends once the penalty budget is spent (see SQPParameters::max_merit_coeff_increases)
+  // Penalty Iteration Loop; it ends when adjustPenalty() raises nothing (see SQPParameters::max_merit_coeff_increases)
   for (int penalty_iteration = 0;; penalty_iteration++)
   {
     results_.penalty_iteration = penalty_iteration;
@@ -206,9 +206,8 @@ void TrustRegionSQPSolver::solve(const QPProblem::Ptr& qp_problem)
     // Constraints are not satisfied!
     // Penalty Adjustment
     // ---------------------------
-    if (penalty_iteration >= params.max_merit_coeff_increases)
+    if (!adjustPenalty())
       break;
-    adjustPenalty();
   }  // Penalty adjustment loop
 
   // If status is still set to running the penalty iteration limit was reached
@@ -241,27 +240,35 @@ bool TrustRegionSQPSolver::verifySQPSolverConvergence()
   return false;
 }
 
-void TrustRegionSQPSolver::adjustPenalty()
+bool TrustRegionSQPSolver::adjustPenalty()
 {
-  if (params.inflate_constraints_individually)
-  {
-    assert(results_.best_constraint_violations.raw.size() == results_.merit_error_coeffs.size());
-    for (Eigen::Index idx = 0; idx < results_.best_constraint_violations.raw.size(); idx++)
-    {
-      if (results_.best_constraint_violations.raw[idx] > params.cnt_tolerance)
-      {
-        TESSERACT_LOG_DEBUG("Not all constraints are satisfied. Increasing constraint penalties for {}", idx);
-        results_.merit_error_coeffs[idx] *= params.merit_coeff_increase_ratio;
-      }
-    }
-  }
-  else
-  {
+  assert(results_.best_constraint_violations.raw.size() == results_.merit_error_coeffs.size());
+  assert(results_.merit_coeff_increases.size() == results_.merit_error_coeffs.size());
+  if (!params.inflate_constraints_individually)
     TESSERACT_LOG_DEBUG("Not all constraints are satisfied. Increasing constraint penalties uniformly");
-    results_.merit_error_coeffs *= params.merit_coeff_increase_ratio;
+
+  bool raised = false;
+  for (Eigen::Index idx = 0; idx < results_.merit_error_coeffs.size(); idx++)
+  {
+    if (results_.merit_coeff_increases[idx] >= params.max_merit_coeff_increases)
+      continue;
+
+    if (params.inflate_constraints_individually)
+    {
+      if (results_.best_constraint_violations.raw[idx] <= params.cnt_tolerance)
+        continue;
+      TESSERACT_LOG_DEBUG("Not all constraints are satisfied. Increasing constraint penalties for {}", idx);
+    }
+    results_.merit_error_coeffs[idx] *= params.merit_coeff_increase_ratio;
+    ++results_.merit_coeff_increases[idx];
+    raised = true;
   }
+  if (!raised)
+    return false;
+
   setBoxSize(fmax(results_.box_size[0], params.min_trust_box_size / params.trust_shrink_ratio * 1.5));
   constraintMeritCoeffChanged();
+  return true;
 }
 
 bool TrustRegionSQPSolver::stepSQPSolver()

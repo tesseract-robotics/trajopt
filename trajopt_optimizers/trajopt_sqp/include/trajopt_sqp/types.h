@@ -113,7 +113,7 @@ struct SQPParameters
 
   /** @brief Any constraint at or under this value is not considered a violation */
   double cnt_tolerance = 1e-4;
-  /** @brief Max number of times the merit coefficients are raised */
+  /** @brief Max number of times each merit coefficient is raised */
   double max_merit_coeff_increases = 4;
   /** @brief Failed QP solves tolerated in one convexification; one more ends the solve with kQPSolveFailed */
   int max_qp_solver_failures = 3;
@@ -124,7 +124,10 @@ struct SQPParameters
   /** @brief Initial coefficient that is used to scale the constraints. The total constaint cost is constaint_value
    * coeff * merit_coeff */
   double initial_merit_error_coeff = 10;
-  /** @brief If true, only the constraints that are violated will be inflated */
+  /**
+   * @brief If true, only the constraints that are violated will be inflated, each within its own budget; see
+   * max_merit_coeff_increases
+   */
   bool inflate_constraints_individually = true;
   /**
    * @brief If true, cnt_tolerance is tested against a set's summed row violations; if false, against its largest row
@@ -189,6 +192,8 @@ struct SQPResults
   Eigen::VectorXd box_size;
   /** @brief Coefficients used to weight the constraint violations */
   Eigen::VectorXd merit_error_coeffs;
+  /** @brief Times each coefficient in merit_error_coeffs was raised; see SQPParameters::max_merit_coeff_increases */
+  Eigen::VectorXi merit_coeff_increases;
 
   /** @brief Exact constraint violations at best_var_vals */
   ConstraintViolations best_constraint_violations;
