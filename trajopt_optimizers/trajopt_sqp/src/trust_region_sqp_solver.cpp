@@ -105,8 +105,8 @@ void TrustRegionSQPSolver::solve(const QPProblem::Ptr& qp_problem)
   // Initialize solver
   init(qp_problem);
 
-  // Penalty Iteration Loop
-  for (int penalty_iteration = 0; penalty_iteration < params.max_merit_coeff_increases; penalty_iteration++)
+  // Penalty Iteration Loop; it ends once the penalty budget is spent (see SQPParameters::max_merit_coeff_increases)
+  for (int penalty_iteration = 0;; penalty_iteration++)
   {
     results_.penalty_iteration = penalty_iteration;
     results_.convexify_iteration = 0;
@@ -156,6 +156,8 @@ void TrustRegionSQPSolver::solve(const QPProblem::Ptr& qp_problem)
     // Constraints are not satisfied!
     // Penalty Adjustment
     // ---------------------------
+    if (penalty_iteration >= params.max_merit_coeff_increases)
+      break;
     adjustPenalty();
   }  // Penalty adjustment loop
 

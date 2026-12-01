@@ -113,8 +113,8 @@ struct SQPParameters
 
   /** @brief Any constraint at or under this value is not considered a violation */
   double cnt_tolerance = 1e-4;
-  /** @brief Max number of times the constraints will be inflated */
-  double max_merit_coeff_increases = 5;
+  /** @brief Max number of times the merit coefficients are raised */
+  double max_merit_coeff_increases = 4;
   /** @brief Failed QP solves tolerated in one convexification; one more ends the solve with kQPSolveFailed */
   int max_qp_solver_failures = 3;
   /** @brief Constraints are scaled by this amount when inflated */

@@ -28,6 +28,7 @@ TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <tesseract/common/logging.h>
 TRAJOPT_IGNORE_WARNINGS_POP
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -52,10 +53,12 @@ namespace
  * @param constraint_target When set, adds the hard constraint x = constraint_target (outside the bounds is infeasible)
  * @param cost_target The target of the squared cost
  * @param bound The variable bound magnitude
+ * @param upper_limit When set, adds the constraint x <= upper_limit after the pin
  */
 std::shared_ptr<trajopt_sqp::TrajOptQPProblem> makeProblem(std::optional<double> constraint_target = std::nullopt,
                                                            double cost_target = 0.8,
-                                                           double bound = 1.0)
+                                                           double bound = 1.0,
+                                                           std::optional<double> upper_limit = std::nullopt)
 {
   auto node = std::make_unique<trajopt_ifopt::Node>("Joints");
   const std::shared_ptr<const trajopt_ifopt::Var> var =
@@ -74,6 +77,13 @@ std::shared_ptr<trajopt_sqp::TrajOptQPProblem> makeProblem(std::optional<double>
                                                                                *constraint_target) };
     qp->addConstraintSet(
         std::make_shared<trajopt_ifopt::JointPosConstraint>(cnt_bounds, var, Eigen::VectorXd::Ones(1), "Pin"));
+  }
+  if (upper_limit)
+  {
+    const std::vector<trajopt_ifopt::Bounds> limit{ trajopt_ifopt::Bounds(-std::numeric_limits<double>::infinity(),
+                                                                          *upper_limit) };
+    qp->addConstraintSet(
+        std::make_shared<trajopt_ifopt::JointPosConstraint>(limit, var, Eigen::VectorXd::Ones(1), "Limit"));
   }
   qp->setup();
   return qp;
@@ -127,7 +137,7 @@ TEST_F(SQPIterationCap, IterationLimitAtAnInfeasibleIterateRaisesThePenalty)  //
 {
   auto solver = makeSolver();
   solver.params.max_iter = 1;
-  solver.params.max_merit_coeff_increases = 2;
+  solver.params.max_merit_coeff_increases = 1;
   solver.solve(makeProblem(5.0));  // the pin lies outside the variable bounds
   EXPECT_EQ(solver.getStatus(), SQPStatus::kPenaltyIterationLimit);
   EXPECT_EQ(solver.getResults().penalty_iteration, 1);
@@ -142,12 +152,50 @@ TEST_F(SQPIterationCap, EachPenaltyIterationGetsItsOwnIterationBudget)  // NOLIN
   solver.params.initial_trust_box_size = 0.01;
   solver.params.trust_expand_ratio = 1.0;
   solver.params.max_iter = 3;
-  solver.params.max_merit_coeff_increases = 3;
+  solver.params.max_merit_coeff_increases = 2;
   solver.solve(makeProblem(0.9));
   EXPECT_EQ(solver.getStatus(), SQPStatus::kPenaltyIterationLimit);
   EXPECT_EQ(solver.getResults().overall_iteration, 9);
   EXPECT_EQ(solver.getResults().convexify_iteration, 3);
   EXPECT_NEAR(solver.getResults().best_var_vals[0], 0.09, 1e-3);
+}
+
+TEST_F(SQPIterationCap, GlobalInflationRaisesMaxMeritCoeffIncreasesTimes)  // NOLINT
+{
+  // The pin x = 5 is unreachable, so every penalty iteration ends infeasible
+  auto solver = makeSolver();
+  solver.params.initial_merit_error_coeff = 0.1;
+  solver.params.merit_coeff_increase_ratio = 10;
+  solver.params.max_merit_coeff_increases = 2;
+  solver.params.inflate_constraints_individually = false;
+  solver.solve(makeProblem(5.0, 0.0, 1.0, 0.2));
+
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kPenaltyIterationLimit);
+  EXPECT_EQ(solver.getResults().penalty_iteration, 2);
+  // Every unit is raised together, and not after the last penalty iteration
+  EXPECT_NEAR(solver.getResults().merit_error_coeffs[0], 10.0, 1e-12);
+  EXPECT_NEAR(solver.getResults().merit_error_coeffs[1], 10.0, 1e-12);
+}
+
+TEST_F(SQPIterationCap, ZeroPenaltyBudgetRunsOnePenaltyIteration)  // NOLINT
+{
+  {  // A feasible problem converges
+    auto solver = makeSolver();
+    solver.params.max_merit_coeff_increases = 0;
+    solver.solve(makeProblem());
+    EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+    EXPECT_GT(solver.getResults().overall_iteration, 0);
+  }
+
+  {  // An infeasible one ends without a raise
+    auto solver = makeSolver();
+    solver.params.max_merit_coeff_increases = 0;
+    solver.solve(makeProblem(5.0));
+    EXPECT_EQ(solver.getStatus(), SQPStatus::kPenaltyIterationLimit);
+    EXPECT_GT(solver.getResults().overall_iteration, 0);
+    EXPECT_EQ(solver.getResults().penalty_iteration, 0);
+    EXPECT_EQ(solver.getResults().merit_error_coeffs[0], solver.params.initial_merit_error_coeff);
+  }
 }
 
 TEST_F(SQPIterationCap, ZeroIterationBudgetEndsWithoutAStep)  // NOLINT
