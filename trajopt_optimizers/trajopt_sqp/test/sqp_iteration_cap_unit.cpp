@@ -81,7 +81,7 @@ std::shared_ptr<trajopt_sqp::TrajOptQPProblem> makeProblem(std::optional<double>
 
 trajopt_sqp::TrustRegionSQPSolver makeSolver() { return { std::make_shared<trajopt_sqp::OSQPEigenSolver>() }; }
 
-/** @brief Stop the optimization after every QP solve */
+/** @brief Stop the optimization after every evaluated trial */
 class StopCallback : public trajopt_sqp::SQPCallback
 {
 public:

@@ -34,6 +34,7 @@
 
 #include <tesseract/common/logging.h>
 #include <chrono>
+#include <cstdio>
 #include <cassert>
 
 namespace trajopt_sqp
@@ -288,10 +289,7 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
     results_.trust_region_iteration++;
 
     // Solve the current QP problem
-    status_ = solveQPProblem();
-
-    if (status_ == SQPStatus::kStoppedByCallback)
-      return;  // Respect callbacks and exit gracefully
+    status_ = solveTrialQP();
 
     if (status_ != SQPStatus::kRunning)
     {
@@ -336,6 +334,10 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
       TESSERACT_LOG_DEBUG("Converged because improvement was small ({:.3e} < {:.3e})",
                           results_.approx_merit_improve,
                           params.min_approx_improve);
+      if (verbose)
+        std::printf("Converged: predicted merit improvement %.3e < min_approx_improve %.3e\n",
+                    results_.approx_merit_improve,
+                    params.min_approx_improve);
       status_ = SQPStatus::kConverged;
       return;
     }
@@ -347,8 +349,18 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
       TESSERACT_LOG_DEBUG("Converged because improvement ratio was small ({:.3e} < {:.3e})",
                           approx_frac,
                           params.min_approx_improve_frac);
+      if (verbose)
+        std::printf("Converged: predicted merit improvement ratio %.3e < min_approx_improve_frac %.3e\n",
+                    approx_frac,
+                    params.min_approx_improve_frac);
       status_ = SQPStatus::kConverged;
       return;
+    }
+
+    if (!evaluateTrialPoint())
+    {
+      status_ = SQPStatus::kStoppedByCallback;
+      return;  // Respect callbacks and exit gracefully
     }
 
     // Check if the bounding trust region needs to be shrunk
@@ -392,70 +404,72 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
 
 SQPStatus TrustRegionSQPSolver::solveQPProblem()
 {
+  const SQPStatus status = solveTrialQP();
+  if (status != SQPStatus::kRunning)
+    return status;
+
+  // A callback returning false stops the solve
+  if (!evaluateTrialPoint())
+    return SQPStatus::kStoppedByCallback;
+
+  return SQPStatus::kRunning;
+}
+
+SQPStatus TrustRegionSQPSolver::solveTrialQP()
+{
   // Solve the QP
-  bool succeed = qp_solver->solve();
-
-  if (succeed)
+  if (!qp_solver->solve())
   {
-    results_.new_var_vals = qp_solver->getSolution();
-
-    // Calculate approximate QP merits (cheap)
-    qp_problem->setVariables(results_.new_var_vals.data());
-
-    // Evaluate convexified constraint violations (expensive)
-    results_.new_approx_constraint_violations = qp_problem->evaluateConvexConstraintViolations(results_.new_var_vals);
-
-    // Evaluate convexified costs (expensive)
-    results_.new_approx_costs = qp_problem->evaluateConvexCosts(results_.new_var_vals);
-
-    // Convexified merit
-    results_.new_approx_merit =
-        meritValue(results_.new_approx_costs, results_.new_approx_constraint_violations, results_.merit_error_coeffs);
-
-    results_.approx_merit_improve = results_.best_exact_merit - results_.new_approx_merit;
-
-    // Evaluate exact costs (expensive)
-    results_.new_costs = qp_problem->getExactCosts();
-
-    // Evaluate exact constraint violations (expensive)
-    results_.new_constraint_violations = qp_problem->getExactConstraintViolations();
-
-    // Calculate exact NLP merits (expensive) - TODO: Look into caching for qp_solver->Convexify()
-    results_.new_exact_merit =
-        meritValue(results_.new_costs, results_.new_constraint_violations, results_.merit_error_coeffs);
-    results_.exact_merit_improve = results_.best_exact_merit - results_.new_exact_merit;
-    // results_.merit_improve_ratio = results_.exact_merit_improve / results_.approx_merit_improve;
-    if (std::abs(results_.approx_merit_improve) < 1e-12)
-      results_.merit_improve_ratio = 0.0;  // or 1.0, or whatever convention you want
-    else
-      results_.merit_improve_ratio = results_.exact_merit_improve / results_.approx_merit_improve;
-
-    // The variable are changed to the new values to calculated data but must be set
-    // to best var vals because the new values may not improve the merit which is determined later.
-    qp_problem->setVariables(results_.best_var_vals.data());
-
-    // Print debugging info
-    if (verbose)
-      printStepInfo();
-
-    // Call callbacks
-    succeed &= callCallbacks();
-  }
-  else
-  {
-    qp_problem->setVariables(results_.best_var_vals.data());
-
     TESSERACT_LOG_ERROR("Solver Failure");
     return SQPStatus::kQPSolveFailed;
   }
 
-  // Check if any callbacks returned false
-  if (!succeed)
-  {
-    return SQPStatus::kStoppedByCallback;
-  }
+  results_.new_var_vals = qp_solver->getSolution();
+
+  // Evaluate convexified constraint violations
+  results_.new_approx_constraint_violations = qp_problem->evaluateConvexConstraintViolations(results_.new_var_vals);
+
+  // Evaluate convexified costs
+  results_.new_approx_costs = qp_problem->evaluateConvexCosts(results_.new_var_vals);
+
+  // Convexified merit
+  results_.new_approx_merit =
+      meritValue(results_.new_approx_costs, results_.new_approx_constraint_violations, results_.merit_error_coeffs);
+
+  results_.approx_merit_improve = results_.best_exact_merit - results_.new_approx_merit;
 
   return SQPStatus::kRunning;
+}
+
+bool TrustRegionSQPSolver::evaluateTrialPoint()
+{
+  qp_problem->setVariables(results_.new_var_vals.data());
+
+  // Evaluate exact costs (expensive)
+  results_.new_costs = qp_problem->getExactCosts();
+
+  // Evaluate exact constraint violations (expensive)
+  results_.new_constraint_violations = qp_problem->getExactConstraintViolations();
+
+  // Calculate exact NLP merits (expensive) - TODO: Look into caching for qp_solver->Convexify()
+  results_.new_exact_merit =
+      meritValue(results_.new_costs, results_.new_constraint_violations, results_.merit_error_coeffs);
+  results_.exact_merit_improve = results_.best_exact_merit - results_.new_exact_merit;
+  // No predicted decrease gives ratio 0, which a positive improve_ratio_threshold rejects
+  if (std::abs(results_.approx_merit_improve) < 1e-12)
+    results_.merit_improve_ratio = 0.0;
+  else
+    results_.merit_improve_ratio = results_.exact_merit_improve / results_.approx_merit_improve;
+
+  // Restore the best point; the caller accepts or rejects the trial
+  qp_problem->setVariables(results_.best_var_vals.data());
+
+  // Print debugging info
+  if (verbose)
+    printStepInfo();
+
+  // Call callbacks
+  return callCallbacks();
 }
 
 bool TrustRegionSQPSolver::callCallbacks()

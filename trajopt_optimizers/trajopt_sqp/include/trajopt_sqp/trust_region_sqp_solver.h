@@ -57,6 +57,7 @@ public:
    * @warning This should not normally be call directly, but exposed for online planning
    * @return True when no further step should follow at the current penalty: the step converged, the QP failure budget
    * was spent or a callback stopped the solve; getStatus() tells which. It does not mean the SQP solver has converged.
+   * Returns with the variables at the best point.
    */
   bool stepSQPSolver();
 
@@ -74,12 +75,17 @@ public:
 
   /**
    * @brief Run trust region loop which calls stepOptimization adjusting box size
+   * @details Tests the predicted-decrease stops before evaluating a trial: a trial that ends the penalty iteration is
+   * not evaluated, printed or passed to the callbacks. With verbose set, a stop prints its reason instead.
+   * Returns with the variables at the best point.
    * @warning This should not normally be call directly, but exposed for online planning
    */
   void runTrustRegionLoop();
 
   /**
    * @brief Solve the current QP Problem, storing the results and calling callbacks
+   * @details Evaluates the trial exactly even when its predicted decrease would end the penalty iteration;
+   * runTrustRegionLoop() tests the stops first and skips that evaluation.
    * @warning This should not normally be call directly, but exposed for online planning
    * @return SQP Status
    */
@@ -123,6 +129,20 @@ public:
   std::shared_ptr<QPProblem> qp_problem;
 
 protected:
+  /**
+   * @brief Solve the QP and store the trial point with its predicted merit, without evaluating it exactly
+   * @details Does not move the variables or call callbacks
+   * @return kRunning on success, kQPSolveFailed otherwise
+   */
+  SQPStatus solveTrialQP();
+
+  /**
+   * @brief Evaluate the trial point from solveTrialQP() exactly, restore the variables to the best point and call
+   * callbacks
+   * @return Returns false if any single callback returned false
+   */
+  bool evaluateTrialPoint();
+
   SQPStatus status_{ SQPStatus::kQPSolveFailed };
   SQPResults results_;
   std::vector<std::shared_ptr<SQPCallback>> callbacks_;

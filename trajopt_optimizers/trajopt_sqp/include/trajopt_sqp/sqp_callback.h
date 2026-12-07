@@ -43,7 +43,9 @@ public:
 
   /**
    * @brief This is the function called during the SQP
-   * @param nlp The ifopt::Problem being optimized
+   * @details Called after the solver evaluates a trial point, with that point's exact merit in sqp_results. A trial
+   * whose predicted decrease ends the penalty iteration is not evaluated and gets no call
+   * @param problem The QP problem being optimized
    * @param sqp_results The latest SQPResults
    * @return Returning false will stop the optimization
    */
