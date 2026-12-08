@@ -22,6 +22,7 @@
  * limitations under the License.
  */
 #include <trajopt_sqp/callbacks/wait_for_input.h>
+#include <trajopt_sqp/types.h>
 #include <tesseract/visualization/visualization.h>
 
 using namespace trajopt_sqp;
@@ -31,8 +32,9 @@ WaitForInputCallback::WaitForInputCallback(std::shared_ptr<tesseract::visualizat
 {
 }
 
-bool WaitForInputCallback::execute(const QPProblem& /*problem*/, const SQPResults&)
+bool WaitForInputCallback::execute(const QPProblem& /*problem*/, const SQPResults& sqp_results)
 {
-  plotter_->waitForInput();
+  if (sqp_results.isNewIterate())
+    plotter_->waitForInput();
   return true;
 }

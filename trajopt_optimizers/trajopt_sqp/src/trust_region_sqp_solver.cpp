@@ -105,6 +105,11 @@ void TrustRegionSQPSolver::solve(const QPProblem::Ptr& qp_problem)
 
   // Initialize solver
   init(qp_problem);
+  if (!callCallbacks())
+  {
+    status_ = SQPStatus::kStoppedByCallback;
+    return;
+  }
 
   // Penalty Iteration Loop
   for (int penalty_iteration = 0; penalty_iteration < params.max_merit_coeff_increases; penalty_iteration++)
@@ -170,8 +175,6 @@ void TrustRegionSQPSolver::solve(const QPProblem::Ptr& qp_problem)
   // Final Cleanup
   if (SUPER_DEBUG_MODE)
     results_.print();
-
-  qp_problem->setVariables(results_.best_var_vals.data());
 }
 
 bool TrustRegionSQPSolver::verifySQPSolverConvergence()
@@ -359,14 +362,16 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
 
     if (!evaluateTrialPoint())
     {
+      qp_problem->setVariables(results_.best_var_vals.data());
       status_ = SQPStatus::kStoppedByCallback;
       return;  // Respect callbacks and exit gracefully
     }
 
     // Check if the bounding trust region needs to be shrunk
-    // This happens if the exact solution got worse or if the QP approximation deviates from the exact by too much
-    if (results_.exact_merit_improve < 0 || results_.merit_improve_ratio < params.improve_ratio_threshold)
+    if (!results_.trial_accepted)
     {
+      // The bounds are built around the current variables: undo the trial first
+      qp_problem->setVariables(results_.best_var_vals.data());
       qp_problem->scaleBoxSize(params.trust_shrink_ratio);
       qp_solver->updateBounds(qp_problem->getBoundsLower(), qp_problem->getBoundsUpper());
       results_.box_size = qp_problem->getBoxSize();
@@ -388,8 +393,6 @@ void TrustRegionSQPSolver::runTrustRegionLoop()
       if (SUPER_DEBUG_MODE)
         results_.print();
 
-      qp_problem->setVariables(results_.best_var_vals.data());
-
       qp_problem->scaleBoxSize(params.trust_expand_ratio);
       qp_solver->updateBounds(qp_problem->getBoundsLower(), qp_problem->getBoundsUpper());
       results_.box_size = qp_problem->getBoxSize();
@@ -409,10 +412,9 @@ SQPStatus TrustRegionSQPSolver::solveQPProblem()
     return status;
 
   // A callback returning false stops the solve
-  if (!evaluateTrialPoint())
-    return SQPStatus::kStoppedByCallback;
-
-  return SQPStatus::kRunning;
+  const bool proceed = evaluateTrialPoint();
+  qp_problem->setVariables(results_.best_var_vals.data());
+  return proceed ? SQPStatus::kRunning : SQPStatus::kStoppedByCallback;
 }
 
 SQPStatus TrustRegionSQPSolver::solveTrialQP()
@@ -425,6 +427,7 @@ SQPStatus TrustRegionSQPSolver::solveTrialQP()
   }
 
   results_.new_var_vals = qp_solver->getSolution();
+  results_.trial_accepted = false;
 
   // Evaluate convexified constraint violations
   results_.new_approx_constraint_violations = qp_problem->evaluateConvexConstraintViolations(results_.new_var_vals);
@@ -461,8 +464,10 @@ bool TrustRegionSQPSolver::evaluateTrialPoint()
   else
     results_.merit_improve_ratio = results_.exact_merit_improve / results_.approx_merit_improve;
 
-  // Restore the best point; the caller accepts or rejects the trial
-  qp_problem->setVariables(results_.best_var_vals.data());
+  // Shrink if the exact merit got worse or the QP approximation deviates from the exact by too much.
+  // trial_accepted is the exact negation of the shrink test, NaN cases included: do not rewrite it with >=
+  const bool shrink = results_.exact_merit_improve < 0 || results_.merit_improve_ratio < params.improve_ratio_threshold;
+  results_.trial_accepted = !shrink;
 
   // Print debugging info
   if (verbose)

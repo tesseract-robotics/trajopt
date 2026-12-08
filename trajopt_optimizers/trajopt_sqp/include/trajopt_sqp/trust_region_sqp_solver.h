@@ -85,7 +85,7 @@ public:
   /**
    * @brief Solve the current QP Problem, storing the results and calling callbacks
    * @details Evaluates the trial exactly even when its predicted decrease would end the penalty iteration;
-   * runTrustRegionLoop() tests the stops first and skips that evaluation.
+   * runTrustRegionLoop() tests the stops first and skips that evaluation. Leaves the variables at the best point.
    * @warning This should not normally be call directly, but exposed for online planning
    * @return SQP Status
    */
@@ -137,8 +137,8 @@ protected:
   SQPStatus solveTrialQP();
 
   /**
-   * @brief Evaluate the trial point from solveTrialQP() exactly, restore the variables to the best point and call
-   * callbacks
+   * @brief Evaluate the trial point from solveTrialQP() exactly, leaving the variables at it, set trial_accepted and
+   * call callbacks
    * @return Returns false if any single callback returned false
    */
   bool evaluateTrialPoint();

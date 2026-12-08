@@ -38,6 +38,7 @@ namespace trajopt_sqp
 {
 /**
  * @brief SQPCallback that plots joint positions as a Tesseract Trajectory
+ * @details Acts only on a new iterate (SQPResults::isNewIterate()): the initial point or an accepted trial
  */
 class JointStatePlottingCallback : public SQPCallback
 {

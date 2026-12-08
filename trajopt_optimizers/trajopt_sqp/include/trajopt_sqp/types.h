@@ -147,9 +147,9 @@ struct SQPParameters
 
 /**
  * @brief This struct contains information and results for the SQP problem
- * @details A trial whose predicted decrease ends the penalty iteration is not evaluated: new_var_vals and the
- * new_approx_* fields describe it, while the fields documented as of the last evaluated trial keep their values, or
- * their initial values when no trial was evaluated.
+ * @details A trial whose predicted decrease ends the penalty iteration is not evaluated: new_var_vals, the
+ * new_approx_* fields and trial_accepted describe it, while the fields documented as of the last evaluated trial keep
+ * their values, or their initial values when no trial was evaluated.
  */
 struct SQPResults
 {
@@ -178,6 +178,12 @@ struct SQPResults
   double exact_merit_improve{ 0 };
   /** @brief Exact merit improvement of the last evaluated trial as a ratio of its predicted improvement */
   double merit_improve_ratio{ 0 };
+  /**
+   * @brief Whether the trust region step accepts the last trial
+   * @details False for a trial a predicted-decrease stop discards. A callback that stops the solve prevents an
+   * accepted trial from being applied.
+   */
+  bool trial_accepted{ false };
 
   /** @brief Vector defing the box size. The box is var_vals +/- box_size */
   Eigen::VectorXd box_size;
@@ -213,6 +219,12 @@ struct SQPResults
   int convexify_iteration{ 0 };
   int trust_region_iteration{ 0 };
   int overall_iteration{ 0 };
+
+  /**
+   * @brief Whether an SQPCallback call shows a new iterate: the initial point or an accepted trial
+   * @details The other calls show a rejected trial.
+   */
+  bool isNewIterate() const { return overall_iteration == 0 || trial_accepted; }
 
   void print() const;
 };
