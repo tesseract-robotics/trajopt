@@ -196,6 +196,9 @@ Eigen::VectorXd PIQPSolver::getSolution() { return solver_.result().x; }
 
 bool PIQPSolver::updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian)
 {
+  QPSizeMismatchError::check(QPInput::kHessianRows, num_vars_, hessian.rows());
+  QPSizeMismatchError::check(QPInput::kHessianCols, num_vars_, hessian.cols());
+
   // PIQP minimizes 0.5 * x' * P * x, so P is twice the QP Hessian; it reads only the upper triangle
   hessian_ = hessian.triangularView<Eigen::Upper>();
   hessian_ *= 2.0;
@@ -205,6 +208,7 @@ bool PIQPSolver::updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian)
 
 bool PIQPSolver::updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gradient)
 {
+  QPSizeMismatchError::check(QPInput::kGradient, num_vars_, gradient.size());
   gradient_ = gradient;
   setup_needed_ = true;
   return true;
@@ -212,12 +216,14 @@ bool PIQPSolver::updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gradien
 
 bool PIQPSolver::updateLowerBound(const Eigen::Ref<const Eigen::VectorXd>& lowerBound)
 {
+  QPSizeMismatchError::check(QPInput::kLowerBound, num_cnts_, lowerBound.size());
   bounds_lower_ = lowerBound.cwiseMax(-PIQP_INF);
   return true;
 }
 
 bool PIQPSolver::updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& upperBound)
 {
+  QPSizeMismatchError::check(QPInput::kUpperBound, num_cnts_, upperBound.size());
   bounds_upper_ = upperBound.cwiseMin(PIQP_INF);
   return true;
 }
@@ -225,13 +231,16 @@ bool PIQPSolver::updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& upper
 bool PIQPSolver::updateBounds(const Eigen::Ref<const Eigen::VectorXd>& lowerBound,
                               const Eigen::Ref<const Eigen::VectorXd>& upperBound)
 {
+  // Check both before either is stored, so a rejected update leaves both bounds as they were
+  QPSizeMismatchError::check(QPInput::kLowerBound, num_cnts_, lowerBound.size());
+  QPSizeMismatchError::check(QPInput::kUpperBound, num_cnts_, upperBound.size());
   return updateLowerBound(lowerBound) && updateUpperBound(upperBound);
 }
 
 bool PIQPSolver::updateLinearConstraintsMatrix(const trajopt_ifopt::Jacobian& linearConstraintsMatrix)
 {
-  assert(num_cnts_ == linearConstraintsMatrix.rows());
-  assert(num_vars_ == linearConstraintsMatrix.cols());
+  QPSizeMismatchError::check(QPInput::kConstraintMatrixRows, num_cnts_, linearConstraintsMatrix.rows());
+  QPSizeMismatchError::check(QPInput::kConstraintMatrixCols, num_vars_, linearConstraintsMatrix.cols());
 
   constraint_matrix_ = linearConstraintsMatrix;
   setup_needed_ = true;

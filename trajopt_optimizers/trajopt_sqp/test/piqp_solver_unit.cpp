@@ -31,6 +31,8 @@ TRAJOPT_IGNORE_WARNINGS_POP
 #include <trajopt_ifopt/core/eigen_types.h>
 #include <trajopt_sqp/piqp_solver.h>
 
+#include "qp_solver_size_tests.h"
+
 using trajopt_sqp::PIQPSolver;
 using trajopt_sqp::QPSolverStatus;
 
@@ -461,3 +463,8 @@ TEST(PIQPSolverUnit, SizesAreThoseOfInit)  // NOLINT
   EXPECT_EQ(solver.getNumVars(), 0);
   EXPECT_EQ(solver.getNumConstraints(), 0);
 }
+
+namespace trajopt_sqp::test
+{
+INSTANTIATE_TYPED_TEST_SUITE_P(PIQPSolverUnit, QPSolverSizeTest, PIQPSolver);  // NOLINT
+}  // namespace trajopt_sqp::test

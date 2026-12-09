@@ -40,6 +40,7 @@ trajopt_variables()
 add_library(
   ${PROJECT_NAME}
   src/osqp_eigen_solver.cpp
+  src/qp_size_mismatch_error.cpp
   src/ifopt_qp_problem.cpp
   src/trust_region_sqp_solver.cpp
   src/trajopt_qp_problem.cpp

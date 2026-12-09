@@ -32,6 +32,8 @@ TRAJOPT_IGNORE_WARNINGS_POP
 #include <trajopt_ifopt/core/eigen_types.h>
 #include <trajopt_sqp/osqp_eigen_solver.h>
 
+#include "qp_solver_size_tests.h"
+
 using trajopt_sqp::OSQPEigenSolver;
 using trajopt_sqp::QPSolverStatus;
 
@@ -74,3 +76,8 @@ TEST(OSQPEigenSolverUnit, SmallGradientEntriesReachTheSolver)  // NOLINT
   solver.updateBounds(Eigen::VectorXd::Constant(1, -1.0), Eigen::VectorXd::Constant(1, 1.0));
   EXPECT_DOUBLE_EQ(solver.solver_->data()->getData()->q[0], 5e-8);
 }
+
+namespace trajopt_sqp::test
+{
+INSTANTIATE_TYPED_TEST_SUITE_P(OSQPEigenSolverUnit, QPSolverSizeTest, OSQPEigenSolver);  // NOLINT
+}  // namespace trajopt_sqp::test

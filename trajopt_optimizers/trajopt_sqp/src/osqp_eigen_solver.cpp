@@ -220,6 +220,9 @@ Eigen::VectorXd OSQPEigenSolver::getSolution() { return solver_->getSolution(); 
 
 bool OSQPEigenSolver::updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian)
 {
+  QPSizeMismatchError::check(QPInput::kHessianRows, num_vars_, hessian.rows());
+  QPSizeMismatchError::check(QPInput::kHessianCols, num_vars_, hessian.cols());
+
   // Also multiply by 2 because OSQP is multiplying by (1/2) for the objective fuction
   auto h2 = 2.0 * hessian; /** @todo This should be handled already by who is calling this function */
   if (solver_->isInitialized())
@@ -231,6 +234,7 @@ bool OSQPEigenSolver::updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian
 
 bool OSQPEigenSolver::updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gradient)
 {
+  QPSizeMismatchError::check(QPInput::kGradient, num_vars_, gradient.size());
   gradient_ = gradient;
 
   if (solver_->isInitialized())
@@ -241,12 +245,14 @@ bool OSQPEigenSolver::updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gr
 
 bool OSQPEigenSolver::updateLowerBound(const Eigen::Ref<const Eigen::VectorXd>& lowerBound)
 {
+  QPSizeMismatchError::check(QPInput::kLowerBound, num_cnts_, lowerBound.size());
   bounds_lower_ = lowerBound.cwiseMax(Eigen::VectorXd::Ones(num_cnts_) * -OSQP_INFTY);
   return solver_->updateLowerBound(bounds_lower_);
 }
 
 bool OSQPEigenSolver::updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& upperBound)
 {
+  QPSizeMismatchError::check(QPInput::kUpperBound, num_cnts_, upperBound.size());
   bounds_upper_ = upperBound.cwiseMin(Eigen::VectorXd::Ones(num_cnts_) * OSQP_INFTY);
   return solver_->updateUpperBound(bounds_upper_);
 }
@@ -254,6 +260,8 @@ bool OSQPEigenSolver::updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& 
 bool OSQPEigenSolver::updateBounds(const Eigen::Ref<const Eigen::VectorXd>& lowerBound,
                                    const Eigen::Ref<const Eigen::VectorXd>& upperBound)
 {
+  QPSizeMismatchError::check(QPInput::kLowerBound, num_cnts_, lowerBound.size());
+  QPSizeMismatchError::check(QPInput::kUpperBound, num_cnts_, upperBound.size());
   bounds_lower_ = lowerBound.cwiseMax(Eigen::VectorXd::Ones(num_cnts_) * -OSQP_INFTY);
   bounds_upper_ = upperBound.cwiseMin(Eigen::VectorXd::Ones(num_cnts_) * OSQP_INFTY);
 
@@ -265,8 +273,8 @@ bool OSQPEigenSolver::updateBounds(const Eigen::Ref<const Eigen::VectorXd>& lowe
 
 bool OSQPEigenSolver::updateLinearConstraintsMatrix(const trajopt_ifopt::Jacobian& linearConstraintsMatrix)
 {
-  assert(num_cnts_ == linearConstraintsMatrix.rows());
-  assert(num_vars_ == linearConstraintsMatrix.cols());
+  QPSizeMismatchError::check(QPInput::kConstraintMatrixRows, num_cnts_, linearConstraintsMatrix.rows());
+  QPSizeMismatchError::check(QPInput::kConstraintMatrixCols, num_vars_, linearConstraintsMatrix.cols());
 
   if (solver_->isInitialized())
     return solver_->updateLinearConstraintsMatrix(linearConstraintsMatrix);
