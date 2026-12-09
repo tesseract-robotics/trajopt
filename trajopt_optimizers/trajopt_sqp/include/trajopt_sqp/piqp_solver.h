@@ -64,6 +64,10 @@ public:
 
   bool clear() override;
 
+  Eigen::Index getNumVars() const override { return num_vars_; }
+
+  Eigen::Index getNumConstraints() const override { return num_cnts_; }
+
   bool solve() override;
 
   Eigen::VectorXd getSolution() override;
@@ -110,16 +114,6 @@ public:
 
   /** @brief Whether the last solve kept PIQP's setup and passed it only the bounds; false when PIQP did not run */
   bool reusedSetup() const { return reused_setup_; }
-
-  /**
-   * @brief The number of variables init() was last called with; zero before init() and after clear()
-   * @details The update methods and solve() take the size of their data on trust (updateLinearConstraintsMatrix()
-   * asserts it), so a caller that cannot rule out a mismatch checks against this and numConstraints() first.
-   */
-  Eigen::Index numVars() const { return num_vars_; }
-
-  /** @brief The number of constraint rows init() was last called with; zero before init() and after clear() */
-  Eigen::Index numConstraints() const { return num_cnts_; }
 
   /**
    * @brief Settings applied at every solve. The KKT solver must be a sparse one.

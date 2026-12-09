@@ -37,11 +37,17 @@ TRAJOPT_IGNORE_WARNINGS_POP
 #include <trajopt_ifopt/variable_sets/node.h>
 #include <trajopt_ifopt/variable_sets/nodes_variables.h>
 #include <trajopt_ifopt/variable_sets/var.h>
+#include <trajopt_sqp/ifopt_qp_problem.h>
 #include <trajopt_sqp/osqp_eigen_solver.h>
 #include <trajopt_sqp/sqp_callback.h>
 #include <trajopt_sqp/trajopt_qp_problem.h>
 #include <trajopt_sqp/trust_region_sqp_solver.h>
 #include <trajopt_sqp/types.h>
+#ifdef TRAJOPT_SQP_HAS_PIQP
+#include <trajopt_sqp/piqp_solver.h>
+#endif
+
+#include "scripted_qp_solver.h"
 
 using trajopt_sqp::SQPStatus;
 
@@ -52,10 +58,12 @@ namespace
  * @param constraint_target When set, adds the hard constraint x = constraint_target (outside the bounds is infeasible)
  * @param cost_target The target of the squared cost
  * @param bound The variable bound magnitude
+ * @tparam Problem The QP problem type
  */
-std::shared_ptr<trajopt_sqp::TrajOptQPProblem> makeProblem(std::optional<double> constraint_target = std::nullopt,
-                                                           double cost_target = 0.8,
-                                                           double bound = 1.0)
+template <typename Problem = trajopt_sqp::TrajOptQPProblem>
+std::shared_ptr<Problem> makeProblem(std::optional<double> constraint_target = std::nullopt,
+                                     double cost_target = 0.8,
+                                     double bound = 1.0)
 {
   auto node = std::make_unique<trajopt_ifopt::Node>("Joints");
   const std::shared_ptr<const trajopt_ifopt::Var> var =
@@ -64,7 +72,7 @@ std::shared_ptr<trajopt_sqp::TrajOptQPProblem> makeProblem(std::optional<double>
   nodes.push_back(std::move(node));
   auto variables = std::make_shared<trajopt_ifopt::NodesVariables>("trajectory", std::move(nodes));
 
-  auto qp = std::make_shared<trajopt_sqp::TrajOptQPProblem>(variables);
+  auto qp = std::make_shared<Problem>(variables);
   qp->addCostSet(std::make_shared<trajopt_ifopt::JointPosConstraint>(
                      Eigen::VectorXd::Constant(1, cost_target), var, Eigen::VectorXd::Ones(1), "Target"),
                  trajopt_sqp::CostPenaltyType::kSquared);
@@ -178,4 +186,71 @@ TEST_F(SQPIterationCap, CallbackStopEndsTheSolve)  // NOLINT
   EXPECT_EQ(solver.getStatus(), SQPStatus::kStoppedByCallback);
   EXPECT_EQ(solver.getResults().overall_iteration, 1);
   EXPECT_EQ(solver.getResults().penalty_iteration, 0);
+}
+
+namespace
+{
+/** @brief Solve one problem, then with the same solver a larger one, and check the second solve */
+void expectReuseOnAProblemOfAnotherSize(const std::shared_ptr<trajopt_sqp::QPSolver>& qp_solver)
+{
+  // Within the solvers' eps_abs of 1e-4 of the pin, as the other tests here
+  constexpr double kPinTol = 1e-3;
+
+  // The pin adds constraint rows and slack variables, so the second QP is larger than the first. IfoptQPProblem sizes
+  // its QP at setup, not at the first convexify, so the QP size does not change during the second solve.
+  using trajopt_sqp::IfoptQPProblem;
+  auto scripted = std::make_shared<trajopt_sqp::test::ScriptedQPSolver>(qp_solver);
+  trajopt_sqp::TrustRegionSQPSolver solver(scripted);
+  solver.solve(makeProblem<IfoptQPProblem>());
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+
+  auto pinned = makeProblem<IfoptQPProblem>(0.5);
+  ASSERT_NE(solver.qp_solver->getSolverStatus(), trajopt_sqp::QPSolverStatus::kUninitialized);
+  ASSERT_NE(pinned->getNumQPVars(), solver.qp_solver->getNumVars());
+  solver.solve(pinned);
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+  EXPECT_NEAR(solver.getResults().best_var_vals[0], 0.5, kPinTol);
+  EXPECT_EQ(solver.qp_solver->getNumVars(), pinned->getNumQPVars());
+  EXPECT_EQ(solver.qp_solver->getNumConstraints(), pinned->getNumQPConstraints());
+  // The second problem's data never reaches the QP solver before init() has set it up for that size
+  EXPECT_EQ(scripted->mismatched_updates, 0);
+}
+}  // namespace
+
+TEST_F(SQPIterationCap, ReuseOnAProblemOfAnotherSizeInitsTheQPSolverAgain)  // NOLINT
+{
+  expectReuseOnAProblemOfAnotherSize(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
+}
+
+#ifdef TRAJOPT_SQP_HAS_PIQP
+TEST_F(SQPIterationCap, ReuseOnAProblemOfAnotherSizeInitsPIQPAgain)  // NOLINT
+{
+  expectReuseOnAProblemOfAnotherSize(std::make_shared<trajopt_sqp::PIQPSolver>());
+}
+#endif
+
+TEST_F(SQPIterationCap, EachSolveInitsTheQPSolver)  // NOLINT
+{
+  // Within the solvers' eps_abs of 1e-4 of the target, as the other tests here
+  constexpr double kTargetTol = 1e-3;
+
+  // Two problems of the same size: the second solve must not update the QP solver in place and warm start it from the
+  // first problem's iterate. IfoptQPProblem sizes its QP at setup, so the QP size the second solve sees before its
+  // first convexify equals the QP solver's; a TrajOptQPProblem reports size 0 until then, which hides the reuse.
+  using trajopt_sqp::IfoptQPProblem;
+  auto scripted =
+      std::make_shared<trajopt_sqp::test::ScriptedQPSolver>(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
+  trajopt_sqp::TrustRegionSQPSolver solver(scripted);
+  solver.solve(makeProblem<IfoptQPProblem>(std::nullopt, 0.8));
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+  const int first_inits = scripted->inits;
+  EXPECT_GE(first_inits, 1);
+
+  auto second = makeProblem<IfoptQPProblem>(std::nullopt, 0.3);
+  ASSERT_EQ(second->getNumQPVars(), solver.qp_solver->getNumVars());
+  ASSERT_EQ(second->getNumQPConstraints(), solver.qp_solver->getNumConstraints());
+  solver.solve(second);
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+  EXPECT_NEAR(solver.getResults().best_var_vals[0], 0.3, kTargetTol);
+  EXPECT_GT(scripted->inits, first_inits);
 }

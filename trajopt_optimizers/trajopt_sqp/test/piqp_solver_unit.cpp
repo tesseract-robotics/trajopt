@@ -445,19 +445,19 @@ TEST(PIQPSolverUnit, EnablingDerivativesSetsUpAgain)  // NOLINT
 TEST(PIQPSolverUnit, SizesAreThoseOfInit)  // NOLINT
 {
   PIQPSolver solver;
-  EXPECT_EQ(solver.numVars(), 0);
-  EXPECT_EQ(solver.numConstraints(), 0);
+  EXPECT_EQ(solver.getNumVars(), 0);
+  EXPECT_EQ(solver.getNumConstraints(), 0);
 
   ASSERT_TRUE(solver.init(3, 5));
-  EXPECT_EQ(solver.numVars(), 3);
-  EXPECT_EQ(solver.numConstraints(), 5);
+  EXPECT_EQ(solver.getNumVars(), 3);
+  EXPECT_EQ(solver.getNumConstraints(), 5);
 
   // A solve leaves the sizes as its own init() set them
   ASSERT_TRUE(solveSumBoundedQP(solver));
-  EXPECT_EQ(solver.numVars(), 2);
-  EXPECT_EQ(solver.numConstraints(), 1);
+  EXPECT_EQ(solver.getNumVars(), 2);
+  EXPECT_EQ(solver.getNumConstraints(), 1);
 
   ASSERT_TRUE(solver.clear());
-  EXPECT_EQ(solver.numVars(), 0);
-  EXPECT_EQ(solver.numConstraints(), 0);
+  EXPECT_EQ(solver.getNumVars(), 0);
+  EXPECT_EQ(solver.getNumConstraints(), 0);
 }

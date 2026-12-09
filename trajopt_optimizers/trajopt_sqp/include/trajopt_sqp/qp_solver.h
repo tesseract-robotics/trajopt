@@ -92,6 +92,18 @@ public:
   virtual bool clear() = 0;
 
   /**
+   * @brief The number of variables init() was last called with
+   * @return Zero before init() and after clear()
+   */
+  virtual Eigen::Index getNumVars() const = 0;
+
+  /**
+   * @brief The number of constraints init() was last called with
+   * @return Zero before init() and after clear()
+   */
+  virtual Eigen::Index getNumConstraints() const = 0;
+
+  /**
    * @brief Solves the QP
    * @return true if successful
    */

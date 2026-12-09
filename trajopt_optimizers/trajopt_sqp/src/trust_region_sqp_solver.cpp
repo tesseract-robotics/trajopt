@@ -57,6 +57,9 @@ bool TrustRegionSQPSolver::init(QPProblem::Ptr qp_prob)
 {
   qp_problem = std::move(qp_prob);
 
+  // The QP solver may hold another problem's data and warm start: the first step of every solve sets it up afresh
+  qp_solver->clear();
+
   // Initialize optimization parameters
   results_ = SQPResults(qp_problem->getNumNLPVars(), qp_problem->getNumNLPConstraints(), qp_problem->getNumNLPCosts());
   results_.best_var_vals = qp_problem->getVariableValues();
@@ -218,16 +221,14 @@ bool TrustRegionSQPSolver::stepSQPSolver()
 {
   results_.convexify_iteration++;
 
-  const auto prev_nv = qp_problem->getNumQPVars();
-  const auto prev_nc = qp_problem->getNumQPConstraints();
-
   qp_problem->convexify();
 
   const auto nv = qp_problem->getNumQPVars();
   const auto nc = qp_problem->getNumQPConstraints();
 
+  // Against the QP solver's own sizes: it may have been set up for another problem
   const bool first_time = qp_solver->getSolverStatus() == QPSolverStatus::kUninitialized;
-  const bool dims_changed = (nv != prev_nv || nc != prev_nc);
+  const bool dims_changed = (nv != qp_solver->getNumVars() || nc != qp_solver->getNumConstraints());
 
   if (first_time || dims_changed)
   {

@@ -62,6 +62,10 @@ public:
 
   bool clear() override;
 
+  Eigen::Index getNumVars() const override { return num_vars_; }
+
+  Eigen::Index getNumConstraints() const override { return num_cnts_; }
+
   bool solve() override;
 
   Eigen::VectorXd getSolution() override;
