@@ -556,50 +556,6 @@ void CollisionEvaluator::CalcDistExpressionsSingleTimeStep(const DblVec& x,
   }
 }
 
-void CollisionEvaluator::removeInvalidContactResults(tesseract::collision::ContactResultVector& contact_results,
-                                                     double margin) const
-{
-  auto end = std::remove_if(
-      contact_results.begin(), contact_results.end(), [this, margin](const tesseract::collision::ContactResult& r) {
-        switch (evaluator_type_)
-        {
-          case CollisionExpressionEvaluatorType::START_FREE_END_FREE:
-          {
-            break;
-          }
-          case CollisionExpressionEvaluatorType::START_FIXED_END_FREE:
-          {
-            if (r.cc_type[0] == tesseract::collision::ContinuousCollisionType::CCType_Time0)
-              return true;
-
-            if (r.cc_type[1] == tesseract::collision::ContinuousCollisionType::CCType_Time0)
-              return true;
-
-            break;
-          }
-          case CollisionExpressionEvaluatorType::START_FREE_END_FIXED:
-          {
-            if (r.cc_type[0] == tesseract::collision::ContinuousCollisionType::CCType_Time1)
-              return true;
-
-            if (r.cc_type[1] == tesseract::collision::ContinuousCollisionType::CCType_Time1)
-              return true;
-
-            break;
-          }
-          default:
-          {
-            PRINT_AND_THROW("Invalid CollisionExpressionEvaluatorType for "
-                            "CollisionEvaluator::removeInvalidContactResults!");
-          }
-        }
-
-        return (r.distance > (margin + margin_buffer_));
-      });
-
-  contact_results.erase(end, contact_results.end());
-}
-
 SingleTimestepCollisionEvaluator::SingleTimestepCollisionEvaluator(
     const std::shared_ptr<const tesseract::kinematics::JointGroup>& manip,
     std::shared_ptr<const tesseract::environment::Environment> env,
@@ -853,16 +809,7 @@ void DiscreteCollisionEvaluator::CalcCollisions(const Eigen::Ref<const Eigen::Ve
     const double margin = margin_data_.getCollisionMargin(pair.first);
 
     // Don't include contacts at the fixed state
-#ifndef NDEBUG
-    tesseract::collision::ContactResultVector copy{ pair.second };
-#endif
-
     trajopt_common::removeInvalidContactResults(pair.second, margin, margin_buffer_, vars0_fixed_, vars1_fixed_);
-
-#ifndef NDEBUG
-    removeInvalidContactResults(copy, margin);
-    assert(copy.size() == pair.second.size());
-#endif
   };
 
   // Perform casted collision checking for sub trajectory and store results in contacts_vector
@@ -1077,16 +1024,7 @@ void CastCollisionEvaluator::CalcCollisions(const Eigen::Ref<const Eigen::Vector
     const double margin = margin_data_.getCollisionMargin(pair.first);
 
     // Don't include contacts at the fixed state
-#ifndef NDEBUG
-    tesseract::collision::ContactResultVector copy{ pair.second };
-#endif
-
     trajopt_common::removeInvalidContactResults(pair.second, margin, margin_buffer_, vars0_fixed_, vars1_fixed_);
-
-#ifndef NDEBUG
-    removeInvalidContactResults(copy, margin);
-    assert(copy.size() == pair.second.size());
-#endif
   };
 
   if (collision_check_config_.type == tesseract::collision::CollisionEvaluatorType::LVS_CONTINUOUS &&
