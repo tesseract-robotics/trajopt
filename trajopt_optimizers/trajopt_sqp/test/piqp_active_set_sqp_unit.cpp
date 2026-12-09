@@ -155,11 +155,11 @@ private:
 
 struct SQPRun
 {
-  trajopt_sqp::SQPStatus status;
+  trajopt_sqp::SQPStatus status{ trajopt_sqp::SQPStatus::kQPSolveFailed };
   trajopt_sqp::SQPResults results;
-  int solves;
-  int active_set_solves;
-  bool last_used_active_set;
+  int solves{ 0 };
+  int active_set_solves{ 0 };
+  bool last_used_active_set{ false };
 };
 
 SQPRun solveDiscProblem(bool active_set_prediction)
