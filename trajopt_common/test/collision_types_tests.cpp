@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <array>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -169,6 +170,92 @@ TEST(GradientResultsSetsUnit, GroupsContactsByShapePair)  // NOLINT
   EXPECT_EQ(members.at(trajopt_common::getShapePairKey(contacts[2])), (std::vector<double>{ 2 }));
   EXPECT_EQ(members.at(trajopt_common::getShapePairKey(contacts[3])), (std::vector<double>{ 3 }));
   EXPECT_EQ(members.at(trajopt_common::getShapePairKey(contacts[4])), (std::vector<double>{ 4 }));
+}
+
+namespace
+{
+using CCType = tesseract::collision::ContinuousCollisionType;
+
+/** @brief Contact margin passed to the filter, in metres */
+constexpr double MARGIN{ 0.025 };
+/** @brief Contact margin buffer passed to the filter, in metres */
+constexpr double MARGIN_BUFFER{ 0.01 };
+/** @brief Distance step past margin + buffer, in metres: the smallest gap the filter must reject */
+constexpr double DISTANCE_STEP{ 1e-6 };
+
+constexpr std::array<CCType, 4> ALL_CC_TYPES{ CCType::CCType_None,
+                                              CCType::CCType_Time0,
+                                              CCType::CCType_Time1,
+                                              CCType::CCType_Between };
+
+/** @brief Whether removeInvalidContactResults keeps a single contact with the given types and distance */
+bool keeps(CCType cc_type0, CCType cc_type1, bool var0_fixed, bool var1_fixed, double distance = 0.0)
+{
+  tesseract::collision::ContactResult contact;
+  contact.distance = distance;
+  contact.cc_type = { cc_type0, cc_type1 };
+  tesseract::collision::ContactResultVector contacts{ contact };
+  trajopt_common::removeInvalidContactResults(contacts, MARGIN, MARGIN_BUFFER, var0_fixed, var1_fixed);
+  return !contacts.empty();
+}
+
+/** @brief Check a contact is kept, or removed, whichever link reports which type */
+void expectKept(CCType a, CCType b, bool var0_fixed, bool var1_fixed, bool kept)
+{
+  EXPECT_EQ(keeps(a, b, var0_fixed, var1_fixed), kept)
+      << "cc_type {" << static_cast<int>(a) << ", " << static_cast<int>(b) << "}";
+  EXPECT_EQ(keeps(b, a, var0_fixed, var1_fixed), kept)
+      << "cc_type {" << static_cast<int>(b) << ", " << static_cast<int>(a) << "}";
+}
+
+/** @brief Check a contact just past margin + buffer is removed whatever its types */
+void expectRemovedBeyondMargin(bool var0_fixed, bool var1_fixed)
+{
+  const double beyond = MARGIN + MARGIN_BUFFER + DISTANCE_STEP;
+  for (const CCType a : ALL_CC_TYPES)
+  {
+    for (const CCType b : ALL_CC_TYPES)
+    {
+      EXPECT_FALSE(keeps(a, b, var0_fixed, var1_fixed, beyond))
+          << "cc_type {" << static_cast<int>(a) << ", " << static_cast<int>(b) << "}";
+    }
+  }
+}
+}  // namespace
+
+/**
+ * @brief At a fixed start a contact is removed only if neither link moves away from the start state.
+ * A link typed Between or Time1 still has a gradient, so the contact stays even if the other link is at Time0.
+ */
+TEST(RemoveInvalidContactResults, MixedCastTypesAtFixedStart)  // NOLINT
+{
+  constexpr bool var0_fixed{ true };
+  constexpr bool var1_fixed{ false };
+
+  expectKept(CCType::CCType_Time0, CCType::CCType_Between, var0_fixed, var1_fixed, true);
+  expectKept(CCType::CCType_Time0, CCType::CCType_Time1, var0_fixed, var1_fixed, true);
+  expectKept(CCType::CCType_Between, CCType::CCType_None, var0_fixed, var1_fixed, true);
+
+  expectKept(CCType::CCType_Time0, CCType::CCType_Time0, var0_fixed, var1_fixed, false);
+  expectKept(CCType::CCType_Time0, CCType::CCType_None, var0_fixed, var1_fixed, false);
+
+  expectRemovedBeyondMargin(var0_fixed, var1_fixed);
+}
+
+/** @brief The mirror of MixedCastTypesAtFixedStart: at a fixed end, Time1 takes the place of Time0 */
+TEST(RemoveInvalidContactResults, MixedCastTypesAtFixedEnd)  // NOLINT
+{
+  constexpr bool var0_fixed{ false };
+  constexpr bool var1_fixed{ true };
+
+  expectKept(CCType::CCType_Time1, CCType::CCType_Between, var0_fixed, var1_fixed, true);
+  expectKept(CCType::CCType_Time1, CCType::CCType_Time0, var0_fixed, var1_fixed, true);
+  expectKept(CCType::CCType_Between, CCType::CCType_None, var0_fixed, var1_fixed, true);
+
+  expectKept(CCType::CCType_Time1, CCType::CCType_Time1, var0_fixed, var1_fixed, false);
+  expectKept(CCType::CCType_Time1, CCType::CCType_None, var0_fixed, var1_fixed, false);
+
+  expectRemovedBeyondMargin(var0_fixed, var1_fixed);
 }
 
 int main(int argc, char** argv)

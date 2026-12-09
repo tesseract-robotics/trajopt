@@ -294,14 +294,6 @@ protected:
                                          std::vector<double>& exprs_margin,
                                          std::vector<double>& exprs_coeff);
 
-  /**
-   * @brief Remove any results that are invalid.
-   * Invalid state are contacts that occur at fixed states or have distances outside the threshold.
-   * @param contact_results Contact results vector to process.
-   * @param margin The contact margin
-   */
-  void removeInvalidContactResults(tesseract::collision::ContactResultVector& contact_results, double margin) const;
-
 private:
   CollisionEvaluator() = default;
 };
