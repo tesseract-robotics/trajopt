@@ -70,7 +70,8 @@ Eigen::VectorXd getClosestValidPoint(const Eigen::Ref<const Eigen::VectorXd>& in
 
 /**
  * @brief Calculate errors of the bounds
- * @param out The error given the bounds, if within the bounds it will be zero
+ * @param out The signed error given the bounds: negative below the lower bound, positive above the upper, zero within;
+ * a NaN value has a NaN error
  * @param input The input values
  * @param bounds The bounds
  */
@@ -80,10 +81,10 @@ void calcBoundsErrors(Eigen::Ref<Eigen::VectorXd> out,
 
 /**
  * @brief The absolute value of the Bounds Errors
- * @param out The absolute errors given the bounds, if within the bounds it will be zero
+ * @param out The absolute errors given the bounds, if within the bounds it will be zero; a NaN value counts as an
+ * infinite violation
  * @param input The input values
  * @param bounds The bounds
- * @return The absolute errors given the bounds, if within the bounds it will be zero
  */
 void calcBoundsViolations(Eigen::Ref<Eigen::VectorXd> out,
                           const Eigen::Ref<const Eigen::VectorXd>& input,

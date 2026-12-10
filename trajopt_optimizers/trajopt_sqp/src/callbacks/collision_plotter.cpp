@@ -23,6 +23,7 @@
  * limitations under the License.
  */
 #include <trajopt_sqp/callbacks/collision_plotter.h>
+#include <trajopt_sqp/types.h>
 #include <trajopt_sqp/qp_problem.h>
 
 #include <trajopt_ifopt/constraints/collision/discrete_collision_constraint.h>
@@ -54,8 +55,9 @@ void CollisionPlottingCallback::addConstraintSet(
     collision_constraints_.push_back(cnt);
 }
 
-bool CollisionPlottingCallback::execute(const QPProblem& problem, const SQPResults&)
+bool CollisionPlottingCallback::execute(const QPProblem& problem, const SQPResults& sqp_results)
 {
-  plot(problem);
+  if (sqp_results.isNewIterate())
+    plot(problem);
   return true;
 }

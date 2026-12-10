@@ -145,7 +145,12 @@ struct SQPParameters
   bool operator!=(const SQPParameters& rhs) const;
 };
 
-/** @brief This struct contains information and results for the SQP problem */
+/**
+ * @brief This struct contains information and results for the SQP problem
+ * @details A trial whose predicted decrease ends the penalty iteration is not evaluated: new_var_vals, the
+ * new_approx_* fields and trial_accepted describe it, while the fields documented as of the last evaluated trial keep
+ * their values, or their initial values when no trial was evaluated.
+ */
 struct SQPResults
 {
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
@@ -155,7 +160,7 @@ struct SQPResults
 
   /** @brief The lowest cost ever achieved */
   double best_exact_merit{ std::numeric_limits<double>::max() };
-  /** @brief The cost achieved this iteration */
+  /** @brief Exact merit of the last evaluated trial */
   double new_exact_merit{ std::numeric_limits<double>::max() };
   /** @brief The lowest convexified cost ever achieved */
   double best_approx_merit{ std::numeric_limits<double>::max() };
@@ -169,10 +174,16 @@ struct SQPResults
 
   /** @brief Amount the convexified cost improved over the best this iteration */
   double approx_merit_improve{ 0 };
-  /** @brief Amount the exact cost improved over the best this iteration */
+  /** @brief Amount the exact merit of the last evaluated trial improved over the best */
   double exact_merit_improve{ 0 };
-  /** @brief The amount the cost improved as a ratio of the total cost */
+  /** @brief Exact merit improvement of the last evaluated trial as a ratio of its predicted improvement */
   double merit_improve_ratio{ 0 };
+  /**
+   * @brief Whether the trust region step accepts the last trial
+   * @details False for a trial a predicted-decrease stop discards, and for a trial whose exact merit is not finite or
+   * whose improvement or ratio is NaN. A callback that stops the solve prevents an accepted trial from being applied.
+   */
+  bool trial_accepted{ false };
 
   /** @brief Vector defing the box size. The box is var_vals +/- box_size */
   Eigen::VectorXd box_size;
@@ -181,7 +192,7 @@ struct SQPResults
 
   /** @brief Exact constraint violations at best_var_vals */
   ConstraintViolations best_constraint_violations;
-  /** @brief Exact constraint violations at new_var_vals */
+  /** @brief Exact constraint violations of the last evaluated trial */
   ConstraintViolations new_constraint_violations;
 
   /** @brief Convexified constraint violations at best_var_vals */
@@ -191,7 +202,7 @@ struct SQPResults
 
   /** @brief Vector of the constraint violations. Positive is a violation */
   Eigen::VectorXd best_costs;
-  /** @brief Vector of the constraint violations. Positive is a violation */
+  /** @brief Exact costs of the last evaluated trial */
   Eigen::VectorXd new_costs;
 
   /** @brief Vector of the convexified costs.*/
@@ -209,6 +220,12 @@ struct SQPResults
   int trust_region_iteration{ 0 };
   int overall_iteration{ 0 };
 
+  /**
+   * @brief Whether an SQPCallback call shows a new iterate: the initial point or an accepted trial
+   * @details The other calls show a rejected trial.
+   */
+  bool isNewIterate() const { return overall_iteration == 0 || trial_accepted; }
+
   void print() const;
 };
 
@@ -225,7 +242,7 @@ enum class SQPStatus : std::uint8_t
   kIterationLimit,        /**< Reached SQP iteration limit */
   kPenaltyIterationLimit, /**< Reached penalty-outer-loop iteration limit */
   kTimeLimit,             /**< Reached optimization time limit */
-  kQPSolveFailed,         /**< QP solve failed (solver error / no solution returned) */
+  kQPSolveFailed,         /**< QP solve failed, or the merit or the QP data is not finite */
   kStoppedByCallback      /**< Stopped because callback returned false */
 };
 
