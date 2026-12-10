@@ -72,8 +72,11 @@ public:
     kFinite,         ///< the value and the Jacobian are finite everywhere
   };
 
-  NonFiniteSet(std::shared_ptr<const trajopt_ifopt::Var> var, Mode mode, trajopt_ifopt::Bounds bounds)
-    : ConstraintSet("NonFinite", 1), var_(std::move(var)), mode_(mode), bounds_(bounds)
+  NonFiniteSet(std::shared_ptr<const trajopt_ifopt::Var> var,
+               Mode mode,
+               trajopt_ifopt::Bounds bounds,
+               double weight = 1.0)
+    : ConstraintSet("NonFinite", 1), var_(std::move(var)), mode_(mode), bounds_(bounds), weight_(weight)
   {
     non_zeros_ = 1;
   }
@@ -90,7 +93,7 @@ public:
     return Eigen::VectorXd::Constant(1, x);
   }
 
-  Eigen::VectorXd getCoefficients() const override { return Eigen::VectorXd::Ones(1); }
+  Eigen::VectorXd getCoefficients() const override { return Eigen::VectorXd::Constant(1, weight_); }
   std::vector<trajopt_ifopt::Bounds> getBounds() const override { return { bounds_ }; }
 
   trajopt_ifopt::Jacobian getJacobian() const override
@@ -105,31 +108,91 @@ private:
   std::shared_ptr<const trajopt_ifopt::Var> var_;
   Mode mode_;
   trajopt_ifopt::Bounds bounds_;
+  double weight_;
 };
 
-/**
- * @brief Two variables in [-1, 1], starting at 0 and pulled toward (0.8, -0.3) by a squared cost, plus a NonFiniteSet
- * constraint with set_bounds, x0 <= 1 by default, on the first when mode is given
+/** @brief One row per entry of a block, valued at that entry with Jacobian 1, weighted by weights and bounded by bounds
  */
-template <typename Problem = trajopt_sqp::TrajOptQPProblem>
-std::shared_ptr<Problem> makeProblem(std::optional<NonFiniteSet::Mode> mode = std::nullopt,
-                                     trajopt_ifopt::Bounds set_bounds = trajopt_ifopt::Bounds(-INF_D, 1.0))
+class IdentityRowsSet : public trajopt_ifopt::ConstraintSet
+{
+public:
+  IdentityRowsSet(std::shared_ptr<const trajopt_ifopt::Var> var, Eigen::VectorXd weights, trajopt_ifopt::Bounds bounds)
+    : ConstraintSet("IdentityRows", static_cast<int>(weights.size()))
+    , weights(std::move(weights))
+    , var_(std::move(var))
+    , bounds_(static_cast<std::size_t>(rows_), bounds)
+  {
+    non_zeros_ = rows_;
+  }
+
+  int update() override { return rows_; }
+  Eigen::VectorXd getValues() const override { return var_->value(); }
+  Eigen::VectorXd getCoefficients() const override { return weights; }
+  std::vector<trajopt_ifopt::Bounds> getBounds() const override { return bounds_; }
+
+  trajopt_ifopt::Jacobian getJacobian() const override
+  {
+    trajopt_ifopt::Jacobian jac(rows_, variables_->getRows());
+    jac.reserve(rows_);
+    for (Eigen::Index r = 0; r < rows_; ++r)
+      jac.coeffRef(r, var_->getIndex() + r) = 1.0;
+    return jac;
+  }
+
+  /** @brief The row weights, read at every linearization */
+  Eigen::VectorXd weights;
+
+private:
+  std::shared_ptr<const trajopt_ifopt::Var> var_;
+  std::vector<trajopt_ifopt::Bounds> bounds_;
+};
+
+/** @brief Two joint variables in [-1, 1], starting at 0 */
+struct Joints
+{
+  std::shared_ptr<const trajopt_ifopt::Var> var;
+  std::shared_ptr<trajopt_ifopt::NodesVariables> variables;
+};
+
+Joints makeJoints()
 {
   auto node = std::make_unique<trajopt_ifopt::Node>("Joints");
   const std::vector<std::string> names{ "j0", "j1" };
   const std::vector<trajopt_ifopt::Bounds> bounds(2, trajopt_ifopt::Bounds(-1.0, 1.0));
-  const std::shared_ptr<const trajopt_ifopt::Var> var =
-      node->addVar("position", names, Eigen::Vector2d::Zero(), bounds);
+  Joints joints;
+  joints.var = node->addVar("position", names, Eigen::Vector2d::Zero(), bounds);
   std::vector<std::unique_ptr<trajopt_ifopt::Node>> nodes;
   nodes.push_back(std::move(node));
-  auto variables = std::make_shared<trajopt_ifopt::NodesVariables>("trajectory", std::move(nodes));
+  joints.variables = std::make_shared<trajopt_ifopt::NodesVariables>("trajectory", std::move(nodes));
+  return joints;
+}
 
-  auto qp = std::make_shared<Problem>(variables);
+/**
+ * @brief Two variables in [-1, 1], starting at 0 and pulled toward (0.8, -0.3) by a squared cost, plus a NonFiniteSet
+ * constraint with set_bounds, x0 <= 1 by default, on the first when mode is given. The set reports set_weight and is a
+ * cost of set_penalty instead of a constraint when that is given.
+ */
+template <typename Problem = trajopt_sqp::TrajOptQPProblem>
+std::shared_ptr<Problem> makeProblem(std::optional<NonFiniteSet::Mode> mode = std::nullopt,
+                                     trajopt_ifopt::Bounds set_bounds = trajopt_ifopt::Bounds(-INF_D, 1.0),
+                                     double set_weight = 1.0,
+                                     std::optional<trajopt_sqp::CostPenaltyType> set_penalty = std::nullopt)
+{
+  const Joints joints = makeJoints();
+  const std::shared_ptr<const trajopt_ifopt::Var>& var = joints.var;
+
+  auto qp = std::make_shared<Problem>(joints.variables);
   qp->addCostSet(std::make_shared<trajopt_ifopt::JointPosConstraint>(
                      Eigen::Vector2d(0.8, -0.3), var, Eigen::VectorXd::Ones(1), "Target"),
                  trajopt_sqp::CostPenaltyType::kSquared);
   if (mode)
-    qp->addConstraintSet(std::make_shared<NonFiniteSet>(var, *mode, set_bounds));
+  {
+    auto set = std::make_shared<NonFiniteSet>(var, *mode, set_bounds, set_weight);
+    if (set_penalty)
+      qp->addCostSet(set, *set_penalty);
+    else
+      qp->addConstraintSet(set);
+  }
   qp->setup();
   return qp;
 }
@@ -409,4 +472,80 @@ TEST_F(NonFinite, OneSidedBoundsAreNotNonFinite)  // NOLINT
     EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
     EXPECT_TRUE(solver.getResults().best_var_vals.isApprox(Eigen::Vector2d(0.8, -0.3), 1e-3));
   }
+}
+
+// A row of weight 0 is left out of the merit, so neither its values nor its Jacobian may reach the QP
+TEST_F(NonFinite, DisabledNonFiniteRowIsLeftOutOfTheQP)  // NOLINT
+{
+  using Mode = NonFiniteSet::Mode;
+  using trajopt_sqp::CostPenaltyType;
+  const std::vector<std::optional<CostPenaltyType>> roles{
+    std::nullopt, CostPenaltyType::kSquared, CostPenaltyType::kAbsolute, CostPenaltyType::kHinge
+  };
+  for (const auto mode : { Mode::kValueInf, Mode::kValueNaNAbove, Mode::kJacobianNaN })
+    for (const auto& bounds : { trajopt_ifopt::Bounds(-INF_D, 1.0), trajopt_ifopt::Bounds(0.0, 0.0) })
+      for (const auto& role : roles)
+      {
+        SCOPED_TRACE(testing::Message() << "mode " << static_cast<int>(mode) << ", lower bound " << bounds.getLower()
+                                        << ", penalty " << (role ? static_cast<int>(*role) : -1));
+        trajopt_sqp::TrustRegionSQPSolver solver(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
+        solver.solve(makeProblem(mode, bounds, 0.0, role));
+        EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+        EXPECT_TRUE(solver.getResults().best_var_vals.isApprox(Eigen::Vector2d(0.8, -0.3), 1e-3));
+      }
+}
+
+// Disabling one row of a set leaves the linearization of the set's other rows as it is
+TEST_F(NonFinite, DisabledRowsLeaveTheOtherRowsUnchanged)  // NOLINT
+{
+  struct Linearized
+  {
+    Eigen::MatrixXd nlp_columns;
+    Eigen::VectorXd lower;
+    Eigen::VectorXd upper;
+  };
+  const auto linearize = [](const Eigen::Vector2d& weights) {
+    const Joints joints = makeJoints();
+    trajopt_sqp::TrajOptQPProblem qp(joints.variables);
+    qp.addConstraintSet(std::make_shared<IdentityRowsSet>(joints.var, weights, trajopt_ifopt::Bounds(0.5, 0.5)));
+    qp.setup();
+    qp.convexify();
+
+    const Eigen::Index n = qp.getNumNLPVars();
+    const Eigen::MatrixXd dense = Eigen::MatrixXd(qp.getConstraintMatrix());
+    return Linearized{ dense.leftCols(n).topRows(2), qp.getBoundsLower().head(2), qp.getBoundsUpper().head(2) };
+  };
+
+  const Linearized all = linearize(Eigen::Vector2d(1.0, 1.0));
+  const Linearized disabled = linearize(Eigen::Vector2d(0.0, 1.0));
+
+  EXPECT_TRUE(disabled.nlp_columns.row(0).isZero());
+  EXPECT_EQ(disabled.lower[0], 0.0);
+  EXPECT_EQ(disabled.upper[0], 0.0);
+  EXPECT_EQ(disabled.nlp_columns.row(1), all.nlp_columns.row(1));
+  EXPECT_EQ(disabled.lower[1], all.lower[1]);
+  EXPECT_EQ(disabled.upper[1], all.upper[1]);
+}
+
+// Rows are disabled in place, so a weight that changes between linearizations keeps the matrices' sparsity pattern
+TEST_F(NonFinite, DisablingARowKeepsTheSparsityPattern)  // NOLINT
+{
+  const Joints joints = makeJoints();
+  auto constraint =
+      std::make_shared<IdentityRowsSet>(joints.var, Eigen::Vector2d::Ones(), trajopt_ifopt::Bounds(0.5, 0.5));
+  auto cost = std::make_shared<IdentityRowsSet>(joints.var, Eigen::Vector2d::Ones(), trajopt_ifopt::Bounds(0.5, 0.5));
+  trajopt_sqp::TrajOptQPProblem qp(joints.variables);
+  qp.addConstraintSet(constraint);
+  qp.addCostSet(cost, trajopt_sqp::CostPenaltyType::kSquared);
+  qp.setup();
+
+  qp.convexify();
+  const Eigen::Index constraint_nnz = qp.getConstraintMatrix().nonZeros();
+  const Eigen::Index hessian_nnz = qp.getHessian().nonZeros();
+
+  constraint->weights = Eigen::Vector2d(0.0, 1.0);
+  cost->weights = Eigen::Vector2d(0.0, 1.0);
+  qp.convexify();
+  EXPECT_EQ(qp.getConstraintMatrix().nonZeros(), constraint_nnz);
+  EXPECT_EQ(qp.getHessian().nonZeros(), hessian_nnz);
 }
