@@ -180,8 +180,8 @@ struct SQPResults
   double merit_improve_ratio{ 0 };
   /**
    * @brief Whether the trust region step accepts the last trial
-   * @details False for a trial a predicted-decrease stop discards. A callback that stops the solve prevents an
-   * accepted trial from being applied.
+   * @details False for a trial a predicted-decrease stop discards, and for a trial whose exact merit is not finite or
+   * whose improvement or ratio is NaN. A callback that stops the solve prevents an accepted trial from being applied.
    */
   bool trial_accepted{ false };
 

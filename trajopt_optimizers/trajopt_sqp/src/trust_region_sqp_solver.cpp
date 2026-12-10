@@ -36,6 +36,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cassert>
+#include <cmath>
 
 namespace trajopt_sqp
 {
@@ -464,10 +465,10 @@ bool TrustRegionSQPSolver::evaluateTrialPoint()
   else
     results_.merit_improve_ratio = results_.exact_merit_improve / results_.approx_merit_improve;
 
-  // Shrink if the exact merit got worse or the QP approximation deviates from the exact by too much.
-  // trial_accepted is the exact negation of the shrink test, NaN cases included: do not rewrite it with >=
-  const bool shrink = results_.exact_merit_improve < 0 || results_.merit_improve_ratio < params.improve_ratio_threshold;
-  results_.trial_accepted = !shrink;
+  // Accept only a finite merit whose decrease passes the ratio test: a non-finite merit and a NaN improvement or ratio
+  // reject the trial
+  results_.trial_accepted = std::isfinite(results_.new_exact_merit) && results_.exact_merit_improve >= 0 &&
+                            results_.merit_improve_ratio >= params.improve_ratio_threshold;
 
   // Print debugging info
   if (verbose)
