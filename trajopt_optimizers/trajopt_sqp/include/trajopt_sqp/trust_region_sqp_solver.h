@@ -48,6 +48,10 @@ public:
 
   TrustRegionSQPSolver(std::shared_ptr<QPSolver> qp_solver);
 
+  /**
+   * @brief Set up the solve of qp_prob from its current variables
+   * @return false if the merit at the initial point is not finite
+   */
   bool init(std::shared_ptr<QPProblem> qp_prob);
 
   void solve(const std::shared_ptr<QPProblem>& qp_prob);
@@ -56,8 +60,8 @@ public:
    * @brief Run a single convexification step which calls runTrustRegionLoop
    * @warning This should not normally be call directly, but exposed for online planning
    * @return True when no further step should follow at the current penalty: the step converged, the QP failure budget
-   * was spent or a callback stopped the solve; getStatus() tells which. It does not mean the SQP solver has converged.
-   * Returns with the variables at the best point.
+   * was spent, the convexified QP was not finite or a callback stopped the solve; getStatus() tells which. It does not
+   * mean the SQP solver has converged. Returns with the variables at the best point.
    */
   bool stepSQPSolver();
 

@@ -48,15 +48,18 @@ TRAJOPT_IGNORE_WARNINGS_POP
 #include <trajopt_sqp/trust_region_sqp_solver.h>
 #include <trajopt_sqp/types.h>
 
+#include "scripted_qp_solver.h"
+
 using trajopt_sqp::SQPStatus;
 
 namespace
 {
 const double NAN_D = std::numeric_limits<double>::quiet_NaN();
+const double INF_D = std::numeric_limits<double>::infinity();
 
 /**
- * @brief One row x0 <= 1 on the first variable of a block, valued at that variable with Jacobian 1, made non-finite by
- * mode. The bound holds wherever the value is finite.
+ * @brief One one-sided row on the first variable of a block, valued at that variable with Jacobian 1, made non-finite
+ * by mode. Its bound holds wherever the value is finite.
  */
 class NonFiniteSet : public trajopt_ifopt::ConstraintSet
 {
@@ -66,10 +69,11 @@ public:
     kValueNaNAbove,  ///< the value is NaN where the variable exceeds 0.4
     kJacobianNaN,    ///< the Jacobian entry is NaN everywhere
     kValueInf,       ///< the value is +inf everywhere
+    kFinite,         ///< the value and the Jacobian are finite everywhere
   };
 
-  NonFiniteSet(std::shared_ptr<const trajopt_ifopt::Var> var, Mode mode)
-    : ConstraintSet("NonFinite", 1), var_(std::move(var)), mode_(mode)
+  NonFiniteSet(std::shared_ptr<const trajopt_ifopt::Var> var, Mode mode, trajopt_ifopt::Bounds bounds)
+    : ConstraintSet("NonFinite", 1), var_(std::move(var)), mode_(mode), bounds_(bounds)
   {
     non_zeros_ = 1;
   }
@@ -80,17 +84,14 @@ public:
   {
     const double x = var_->value()[0];
     if (mode_ == Mode::kValueInf)
-      return Eigen::VectorXd::Constant(1, std::numeric_limits<double>::infinity());
+      return Eigen::VectorXd::Constant(1, INF_D);
     if (mode_ == Mode::kValueNaNAbove && x > 0.4)
       return Eigen::VectorXd::Constant(1, NAN_D);
     return Eigen::VectorXd::Constant(1, x);
   }
 
   Eigen::VectorXd getCoefficients() const override { return Eigen::VectorXd::Ones(1); }
-  std::vector<trajopt_ifopt::Bounds> getBounds() const override
-  {
-    return { trajopt_ifopt::Bounds(-std::numeric_limits<double>::infinity(), 1.0) };
-  }
+  std::vector<trajopt_ifopt::Bounds> getBounds() const override { return { bounds_ }; }
 
   trajopt_ifopt::Jacobian getJacobian() const override
   {
@@ -103,14 +104,16 @@ public:
 private:
   std::shared_ptr<const trajopt_ifopt::Var> var_;
   Mode mode_;
+  trajopt_ifopt::Bounds bounds_;
 };
 
 /**
  * @brief Two variables in [-1, 1], starting at 0 and pulled toward (0.8, -0.3) by a squared cost, plus a NonFiniteSet
- * constraint on the first when mode is given
+ * constraint with set_bounds, x0 <= 1 by default, on the first when mode is given
  */
 template <typename Problem = trajopt_sqp::TrajOptQPProblem>
-std::shared_ptr<Problem> makeProblem(std::optional<NonFiniteSet::Mode> mode = std::nullopt)
+std::shared_ptr<Problem> makeProblem(std::optional<NonFiniteSet::Mode> mode = std::nullopt,
+                                     trajopt_ifopt::Bounds set_bounds = trajopt_ifopt::Bounds(-INF_D, 1.0))
 {
   auto node = std::make_unique<trajopt_ifopt::Node>("Joints");
   const std::vector<std::string> names{ "j0", "j1" };
@@ -126,13 +129,19 @@ std::shared_ptr<Problem> makeProblem(std::optional<NonFiniteSet::Mode> mode = st
                      Eigen::Vector2d(0.8, -0.3), var, Eigen::VectorXd::Ones(1), "Target"),
                  trajopt_sqp::CostPenaltyType::kSquared);
   if (mode)
-    qp->addConstraintSet(std::make_shared<NonFiniteSet>(var, *mode));
+    qp->addConstraintSet(std::make_shared<NonFiniteSet>(var, *mode, set_bounds));
   qp->setup();
   return qp;
 }
 
-/** @brief A QP problem whose model costs are NaN, so the predicted improvement is NaN while the exact merits are not */
-class NaNModelQPProblem : public trajopt_sqp::TrajOptQPProblem
+/** @brief A QP solver that solves with OSQP and applies its script */
+std::shared_ptr<trajopt_sqp::test::ScriptedQPSolver> scriptedOsqp()
+{
+  return std::make_shared<trajopt_sqp::test::ScriptedQPSolver>(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
+}
+
+/** @brief A QP problem whose convexified costs are model_cost at every point, while the exact merits stay finite */
+class ConstantModelQPProblem : public trajopt_sqp::TrajOptQPProblem
 {
 public:
   using trajopt_sqp::TrajOptQPProblem::TrajOptQPProblem;
@@ -140,9 +149,59 @@ public:
   Eigen::VectorXd evaluateConvexCosts(const Eigen::Ref<const Eigen::VectorXd>& var_vals) const override
   {
     Eigen::VectorXd costs = trajopt_sqp::TrajOptQPProblem::evaluateConvexCosts(var_vals);
-    costs.setConstant(NAN_D);
+    costs.setConstant(model_cost);
     return costs;
   }
+
+  double model_cost{ NAN_D };
+};
+
+/** @brief A QP problem that makes one part of every convexified QP non-finite: one entry NaN */
+class PoisonedQPProblem : public trajopt_sqp::TrajOptQPProblem
+{
+public:
+  enum class Part
+  {
+    kHessian,
+    kGradient,
+    kBounds,
+  };
+
+  using trajopt_sqp::TrajOptQPProblem::TrajOptQPProblem;
+
+  const trajopt_ifopt::Jacobian& getHessian() const override
+  {
+    if (poison != Part::kHessian)
+      return trajopt_sqp::TrajOptQPProblem::getHessian();
+    hessian_ = trajopt_sqp::TrajOptQPProblem::getHessian();
+    hessian_.coeffRef(0, 0) = NAN_D;
+    return hessian_;
+  }
+
+  const Eigen::VectorXd& getGradient() const override
+  {
+    if (poison != Part::kGradient)
+      return trajopt_sqp::TrajOptQPProblem::getGradient();
+    gradient_ = trajopt_sqp::TrajOptQPProblem::getGradient();
+    gradient_[0] = NAN_D;
+    return gradient_;
+  }
+
+  const Eigen::VectorXd& getBoundsLower() const override
+  {
+    if (poison != Part::kBounds)
+      return trajopt_sqp::TrajOptQPProblem::getBoundsLower();
+    bounds_lower_ = trajopt_sqp::TrajOptQPProblem::getBoundsLower();
+    bounds_lower_[0] = NAN_D;
+    return bounds_lower_;
+  }
+
+  Part poison{ Part::kHessian };
+
+private:
+  mutable trajopt_ifopt::Jacobian hessian_;
+  mutable Eigen::VectorXd gradient_;
+  mutable Eigen::VectorXd bounds_lower_;
 };
 
 /**
@@ -186,15 +245,6 @@ public:
     return true;
   }
 
-  /** @brief The call at overall_iteration, or nullptr if there was none */
-  const CallbackCall* at(int iteration) const
-  {
-    for (const auto& c : calls)
-      if (c.iteration == iteration)
-        return &c;
-    return nullptr;
-  }
-
   std::vector<CallbackCall> calls;
 };
 }  // namespace
@@ -214,17 +264,22 @@ private:
   spdlog::level::level_enum level_{ spdlog::level::info };
 };
 
-TEST_F(NonFinite, NaNPredictedImprovementIsRejected)  // NOLINT
+// A +inf model merit gives a -inf predicted improvement, which must not pass the predicted-decrease stop
+TEST_F(NonFinite, NonFiniteModelMeritIsAFailedSolve)  // NOLINT
 {
-  auto rec = std::make_shared<RecordingCallback>();
-  trajopt_sqp::TrustRegionSQPSolver solver(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
-  solver.registerCallback(rec);
-  solver.solve(makeProblem<NaNModelQPProblem>());
+  for (const double model_cost : { NAN_D, INF_D })
+  {
+    auto qp = makeProblem<ConstantModelQPProblem>();
+    qp->model_cost = model_cost;
+    auto rec = std::make_shared<RecordingCallback>();
+    trajopt_sqp::TrustRegionSQPSolver solver(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
+    solver.registerCallback(rec);
+    solver.solve(qp);
 
-  const CallbackCall* first = rec->at(1);
-  ASSERT_NE(first, nullptr);
-  EXPECT_FALSE(first->accepted);
-  EXPECT_TRUE(solver.getResults().best_var_vals.isZero());
+    EXPECT_EQ(solver.getStatus(), SQPStatus::kQPSolveFailed) << "model cost " << model_cost;
+    EXPECT_EQ(rec->calls.size(), 1U) << "model cost " << model_cost;  // only the initial point
+    EXPECT_TRUE(solver.getResults().best_var_vals.isZero()) << "model cost " << model_cost;
+  }
 }
 
 TEST_F(NonFinite, NaNValueAtTheTrialIsRejected)  // NOLINT
@@ -257,8 +312,101 @@ TEST_F(NonFinite, ZeroPredictedImprovementIsStillRejected)  // NOLINT
   solver.registerCallback(rec);
   solver.solve(makeProblem<FlatModelQPProblem>());
 
-  const CallbackCall* first = rec->at(1);
-  ASSERT_NE(first, nullptr);
-  EXPECT_EQ(first->approx_merit_improve, 0.0);
-  EXPECT_FALSE(first->accepted);
+  ASSERT_GE(rec->calls.size(), 2U);
+  const CallbackCall& first = rec->calls[1];
+  EXPECT_EQ(first.iteration, 1);
+  EXPECT_EQ(first.approx_merit_improve, 0.0);
+  EXPECT_FALSE(first.accepted);
+}
+
+TEST_F(NonFinite, NonFiniteSolutionIsAFailedSolve)  // NOLINT
+{
+  auto scripted = scriptedOsqp();
+  scripted->script.push_back({ true, /*non_finite_solution=*/true });
+  auto rec = std::make_shared<RecordingCallback>();
+  trajopt_sqp::TrustRegionSQPSolver solver(scripted);
+  solver.registerCallback(rec);
+  solver.solve(makeProblem());
+
+  // The failed solve is never evaluated, so no callback sees its point
+  for (const auto& c : rec->calls)
+  {
+    if (c.iteration > 0)
+    {
+      EXPECT_TRUE(c.trial.allFinite()) << "iteration " << c.iteration;
+    }
+  }
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+  EXPECT_TRUE(solver.getResults().best_var_vals.isApprox(Eigen::Vector2d(0.8, -0.3), 1e-3));
+}
+
+TEST_F(NonFinite, NonFiniteSolutionsSpendTheFailureBudget)  // NOLINT
+{
+  auto scripted = scriptedOsqp();
+  scripted->every_solve = { true, /*non_finite_solution=*/true };
+  trajopt_sqp::TrustRegionSQPSolver solver(scripted);
+  // Each failure shrinks the box; these keep it at or above the minimum until the budget is spent
+  solver.params.initial_trust_box_size = 0.1;
+  solver.params.trust_shrink_ratio = 0.1;
+  solver.params.min_trust_box_size = 1e-4;
+  solver.params.max_qp_solver_failures = 3;
+  solver.solve(makeProblem());
+
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kQPSolveFailed);
+  EXPECT_EQ(scripted->solves, solver.params.max_qp_solver_failures + 1);
+  EXPECT_TRUE(solver.getResults().best_var_vals.allFinite());
+}
+
+TEST_F(NonFinite, NonFiniteJacobianEndsTheSolve)  // NOLINT
+{
+  auto scripted = scriptedOsqp();
+  trajopt_sqp::TrustRegionSQPSolver solver(scripted);
+  solver.solve(makeProblem(NonFiniteSet::Mode::kJacobianNaN));
+
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kQPSolveFailed);
+  EXPECT_EQ(scripted->solves, 0);
+}
+
+TEST_F(NonFinite, NonFiniteQPDataEndsTheSolve)  // NOLINT
+{
+  for (const auto part :
+       { PoisonedQPProblem::Part::kHessian, PoisonedQPProblem::Part::kGradient, PoisonedQPProblem::Part::kBounds })
+  {
+    auto qp = makeProblem<PoisonedQPProblem>();
+    qp->poison = part;
+    auto scripted = scriptedOsqp();
+    trajopt_sqp::TrustRegionSQPSolver solver(scripted);
+    solver.solve(qp);
+
+    EXPECT_EQ(solver.getStatus(), SQPStatus::kQPSolveFailed) << "part " << static_cast<int>(part);
+    EXPECT_EQ(scripted->solves, 0) << "part " << static_cast<int>(part);
+  }
+}
+
+TEST_F(NonFinite, NonFiniteInitialMeritEndsTheSolve)  // NOLINT
+{
+  auto scripted = scriptedOsqp();
+  auto rec = std::make_shared<RecordingCallback>();
+  trajopt_sqp::TrustRegionSQPSolver solver(scripted);
+  solver.registerCallback(rec);
+  solver.solve(makeProblem(NonFiniteSet::Mode::kValueInf));
+
+  EXPECT_EQ(solver.getStatus(), SQPStatus::kQPSolveFailed);
+  EXPECT_EQ(scripted->solves, 0);
+  EXPECT_TRUE(rec->calls.empty());
+
+  trajopt_sqp::TrustRegionSQPSolver fresh(scriptedOsqp());
+  EXPECT_FALSE(fresh.init(makeProblem(NonFiniteSet::Mode::kValueInf)));
+}
+
+TEST_F(NonFinite, OneSidedBoundsAreNotNonFinite)  // NOLINT
+{
+  for (const auto& bounds : { trajopt_ifopt::Bounds(-INF_D, 1.0), trajopt_ifopt::Bounds(-1.0, INF_D) })
+  {
+    trajopt_sqp::TrustRegionSQPSolver solver(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
+    solver.solve(makeProblem(NonFiniteSet::Mode::kFinite, bounds));
+
+    EXPECT_EQ(solver.getStatus(), SQPStatus::kConverged);
+    EXPECT_TRUE(solver.getResults().best_var_vals.isApprox(Eigen::Vector2d(0.8, -0.3), 1e-3));
+  }
 }

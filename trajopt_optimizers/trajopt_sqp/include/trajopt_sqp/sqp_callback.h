@@ -51,7 +51,8 @@ public:
    * problem's convexified QP is still the one built at the last accepted iterate. SQPResults::isNewIterate() tells the
    * initial point and accepted trials from rejected trials.
    * A trial whose predicted decrease ends the penalty iteration is not evaluated and gets no call.
-   * Online planning that drives stepSQPSolver() gets the initial call by calling callCallbacks() after init().
+   * Online planning that drives stepSQPSolver() gets the initial call by calling callCallbacks() after init() returns
+   * true.
    * @param problem The QP problem being optimized
    * @param sqp_results The latest SQPResults
    * @return Returning false stops the optimization; an accepted trial is then not applied

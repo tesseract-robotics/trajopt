@@ -242,7 +242,7 @@ enum class SQPStatus : std::uint8_t
   kIterationLimit,        /**< Reached SQP iteration limit */
   kPenaltyIterationLimit, /**< Reached penalty-outer-loop iteration limit */
   kTimeLimit,             /**< Reached optimization time limit */
-  kQPSolveFailed,         /**< QP solve failed (solver error / no solution returned) */
+  kQPSolveFailed,         /**< QP solve failed, or the merit or the QP data is not finite */
   kStoppedByCallback      /**< Stopped because callback returned false */
 };
 

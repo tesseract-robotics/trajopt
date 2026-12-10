@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <cassert>
 #include <cmath>
+#include <utility>
 
 namespace trajopt_sqp
 {
@@ -48,6 +49,37 @@ double meritValue(const Eigen::VectorXd& costs,
                   const Eigen::VectorXd& merit_error_coeffs)
 {
   return costs.sum() + violations.weighted.dot(merit_error_coeffs);
+}
+
+/** @brief Whether every stored entry of the sparse matrix is finite */
+bool allFinite(const trajopt_ifopt::Jacobian& m)
+{
+  for (Eigen::Index k = 0; k < m.outerSize(); ++k)
+  {
+    for (trajopt_ifopt::Jacobian::InnerIterator it(m, k); it; ++it)
+    {
+      if (!std::isfinite(it.value()))
+        return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * @brief Name the first non-finite part of the convexified QP, or return nullptr if it is finite
+ * @details A one-sided row has an infinite bound, so the bounds are checked for NaN only
+ */
+const char* nonFiniteQPPart(const QPProblem& qp)
+{
+  if (!allFinite(qp.getHessian()))
+    return "Hessian";
+  if (!qp.getGradient().allFinite())
+    return "gradient";
+  if (!allFinite(qp.getConstraintMatrix()))
+    return "constraint matrix";
+  if (qp.getBoundsLower().hasNaN() || qp.getBoundsUpper().hasNaN())
+    return "bounds";
+  return nullptr;
 }
 }  // namespace
 
@@ -72,6 +104,13 @@ bool TrustRegionSQPSolver::init(QPProblem::Ptr qp_prob)
 
   setBoxSize(params.initial_trust_box_size);
   constraintMeritCoeffChanged();
+
+  // Every accepted trial has a finite merit, so a finite start keeps best_exact_merit finite throughout
+  if (!std::isfinite(results_.best_exact_merit))
+  {
+    TESSERACT_LOG_ERROR("The merit at the initial point is not finite: {}", results_.best_exact_merit);
+    return false;
+  }
   return true;
 }
 
@@ -105,7 +144,11 @@ void TrustRegionSQPSolver::solve(const QPProblem::Ptr& qp_problem)
   auto start_time = Clock::now();
 
   // Initialize solver
-  init(qp_problem);
+  if (!init(qp_problem))
+  {
+    status_ = SQPStatus::kQPSolveFailed;
+    return;
+  }
   if (!callCallbacks())
   {
     status_ = SQPStatus::kStoppedByCallback;
@@ -227,6 +270,13 @@ bool TrustRegionSQPSolver::stepSQPSolver()
   const auto prev_nc = qp_problem->getNumQPConstraints();
 
   qp_problem->convexify();
+
+  if (const char* part = nonFiniteQPPart(*qp_problem))
+  {
+    TESSERACT_LOG_ERROR("The QP {} is not finite", part);
+    status_ = SQPStatus::kQPSolveFailed;
+    return true;
+  }
 
   const auto nv = qp_problem->getNumQPVars();
   const auto nc = qp_problem->getNumQPConstraints();
@@ -427,7 +477,15 @@ SQPStatus TrustRegionSQPSolver::solveTrialQP()
     return SQPStatus::kQPSolveFailed;
   }
 
-  results_.new_var_vals = qp_solver->getSolution();
+  // A solver can report success with a non-finite solution; treat it as a failed solve
+  Eigen::VectorXd solution = qp_solver->getSolution();
+  if (!solution.allFinite())
+  {
+    TESSERACT_LOG_ERROR("The QP solution is not finite");
+    return SQPStatus::kQPSolveFailed;
+  }
+
+  results_.new_var_vals = std::move(solution);
   results_.trial_accepted = false;
 
   // Evaluate convexified constraint violations
@@ -439,6 +497,13 @@ SQPStatus TrustRegionSQPSolver::solveTrialQP()
   // Convexified merit
   results_.new_approx_merit =
       meritValue(results_.new_approx_costs, results_.new_approx_constraint_violations, results_.merit_error_coeffs);
+
+  // A model that is not finite at its own minimizer is unusable; treat it as a failed solve
+  if (!std::isfinite(results_.new_approx_merit))
+  {
+    TESSERACT_LOG_ERROR("The QP model merit is not finite");
+    return SQPStatus::kQPSolveFailed;
+  }
 
   results_.approx_merit_improve = results_.best_exact_merit - results_.new_approx_merit;
 
