@@ -77,9 +77,9 @@ TEST(QPProblemNonZerosHint, SquaredCostWithUnsetHintConvexifies)  // NOLINT
   ASSERT_NO_THROW(unset.convexify());
 
   trajopt_sqp::TrajOptQPProblem exact(makeVariables());
-  exact.addCostSet(std::make_shared<PinCost>(1), trajopt_sqp::CostPenaltyType::kSquared);
-  exact.setup();
-  exact.convexify();
+  exact.addCostSet(std::make_shared<PinCost>(Eigen::Index{ 1 }), trajopt_sqp::CostPenaltyType::kSquared);
+  ASSERT_NO_THROW(exact.setup());
+  ASSERT_NO_THROW(exact.convexify());
 
   EXPECT_TRUE(unset.getHessian().toDense().isApprox(exact.getHessian().toDense()));
   EXPECT_TRUE(unset.getGradient().isApprox(exact.getGradient()));
