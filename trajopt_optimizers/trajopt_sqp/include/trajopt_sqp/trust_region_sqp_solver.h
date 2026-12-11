@@ -48,6 +48,10 @@ public:
 
   TrustRegionSQPSolver(std::shared_ptr<QPSolver> qp_solver);
 
+  /**
+   * @brief Set up the solve of qp_prob from its current variables
+   * @return false if the merit at the initial point is not finite
+   */
   bool init(std::shared_ptr<QPProblem> qp_prob);
 
   void solve(const std::shared_ptr<QPProblem>& qp_prob);
@@ -56,7 +60,8 @@ public:
    * @brief Run a single convexification step which calls runTrustRegionLoop
    * @warning This should not normally be call directly, but exposed for online planning
    * @return True when no further step should follow at the current penalty: the step converged, the QP failure budget
-   * was spent or a callback stopped the solve; getStatus() tells which. It does not mean the SQP solver has converged.
+   * was spent, the convexified QP was not finite or a callback stopped the solve; getStatus() tells which. It does not
+   * mean the SQP solver has converged. Returns with the variables at the best point.
    */
   bool stepSQPSolver();
 
@@ -69,17 +74,25 @@ public:
   /**
    * @brief The SQPSolver reported convergence but the constraints are not satisfied so this function
    * is used to increases the penalty on the constraints.
+   * @details Each merit coefficient is raised within its budget, see SQPParameters::max_merit_coeff_increases; under
+   * SQPParameters::inflate_constraints_individually only the violated ones are raised
+   * @return True if a coefficient was raised, so another penalty iteration should run
    */
-  void adjustPenalty();
+  bool adjustPenalty();
 
   /**
    * @brief Run trust region loop which calls stepOptimization adjusting box size
+   * @details Tests the predicted-decrease stops before evaluating a trial: a trial that ends the penalty iteration is
+   * not evaluated, printed or passed to the callbacks. With verbose set, a stop prints its reason instead.
+   * Returns with the variables at the best point.
    * @warning This should not normally be call directly, but exposed for online planning
    */
   void runTrustRegionLoop();
 
   /**
    * @brief Solve the current QP Problem, storing the results and calling callbacks
+   * @details Evaluates the trial exactly even when its predicted decrease would end the penalty iteration;
+   * runTrustRegionLoop() tests the stops first and skips that evaluation. Leaves the variables at the best point.
    * @warning This should not normally be call directly, but exposed for online planning
    * @return SQP Status
    */
@@ -123,6 +136,20 @@ public:
   std::shared_ptr<QPProblem> qp_problem;
 
 protected:
+  /**
+   * @brief Solve the QP and store the trial point with its predicted merit, without evaluating it exactly
+   * @details Does not move the variables or call callbacks
+   * @return kRunning on success, kQPSolveFailed otherwise
+   */
+  SQPStatus solveTrialQP();
+
+  /**
+   * @brief Evaluate the trial point from solveTrialQP() exactly, leaving the variables at it, set trial_accepted and
+   * call callbacks
+   * @return Returns false if any single callback returned false
+   */
+  bool evaluateTrialPoint();
+
   SQPStatus status_{ SQPStatus::kQPSolveFailed };
   SQPResults results_;
   std::vector<std::shared_ptr<SQPCallback>> callbacks_;
