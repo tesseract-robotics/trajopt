@@ -237,6 +237,7 @@ public:
    * @note This is not required to equal `getJacobian().nonZeros()` exactly; it may be
    *       an upper bound. Returning a value that is too small may cause extra
    *       allocations, while a value that is too large only wastes reserved capacity.
+   *       A component that never sets the hint reports 0.
    *
    * @return Estimated (or maximum expected) number of non-zero entries in the Jacobian.
    */
@@ -289,7 +290,8 @@ public:
 protected:
   Mode mode_{ Mode::kStackRows };
   bool dynamic_{ false };
-  Eigen::Index non_zeros_{ -1 };
+  /** @brief Jacobian non-zero hint returned by getNonZeros(); never negative, 0 until a component sets it */
+  Eigen::Index non_zeros_{ 0 };
 };
 
 }  // namespace trajopt_ifopt
