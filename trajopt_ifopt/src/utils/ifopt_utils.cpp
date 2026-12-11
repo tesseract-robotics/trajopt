@@ -29,6 +29,8 @@
 #include <trajopt_ifopt/utils/ifopt_utils.h>
 
 #include <cassert>
+#include <cmath>
+#include <limits>
 
 namespace trajopt_ifopt
 {
@@ -108,12 +110,13 @@ void calcBoundsErrors(Eigen::Ref<Eigen::VectorXd> out,
     const double lb = b.getLower();
     const double ub = b.getUpper();
 
-    // Signed "worst" error: negative if below lower, positive if above upper, else 0.
-    // This matches your vectorized logic.
-    if (x < lb)
-      out[i] = x - lb;  // negative
+    // Signed distance to the violated bound: negative below lb, positive above ub, 0 within; NaN stays NaN
+    if (std::isnan(x))
+      out[i] = x;
+    else if (x < lb)
+      out[i] = x - lb;
     else if (x > ub)
-      out[i] = x - ub;  // positive
+      out[i] = x - ub;
     else
       out[i] = 0.0;
   }
@@ -133,12 +136,13 @@ void calcBoundsViolations(Eigen::Ref<Eigen::VectorXd> out,
     const double lb = b.getLower();
     const double ub = b.getUpper();
 
-    // Signed "worst" error: negative if below lower, positive if above upper, else 0.
-    // This matches your vectorized logic.
-    if (x < lb)
-      out[i] = std::abs(x - lb);  // negative
+    // Distance to the violated bound, 0 within; a NaN value satisfies no bound, so its violation is +inf
+    if (std::isnan(x))
+      out[i] = std::numeric_limits<double>::infinity();
+    else if (x < lb)
+      out[i] = lb - x;
     else if (x > ub)
-      out[i] = std::abs(x - ub);  // positive
+      out[i] = x - ub;
     else
       out[i] = 0.0;
   }

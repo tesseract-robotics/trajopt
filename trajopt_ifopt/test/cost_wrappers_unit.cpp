@@ -24,6 +24,8 @@
 
 #include <trajopt_common/macros.h>
 TRAJOPT_IGNORE_WARNINGS_PUSH
+#include <cmath>
+#include <limits>
 #include <Eigen/Eigen>
 #include <gtest/gtest.h>
 TRAJOPT_IGNORE_WARNINGS_POP
@@ -93,6 +95,63 @@ private:
    * Do not access them directly. Instead use this->GetVariables()->GetComponent(position_var->getName())->getValues()*/
   std::shared_ptr<const trajopt_ifopt::Var> position_var_;
 };
+
+/** @brief A one-row constraint with a fixed value, a zero target and a unit Jacobian */
+class FixedValueConstraint : public trajopt_ifopt::ConstraintSet
+{
+public:
+  FixedValueConstraint(std::shared_ptr<const trajopt_ifopt::Var> var, double value)
+    : ConstraintSet("FixedValueConstraint", 1), var_(std::move(var)), value_(value)
+  {
+  }
+
+  int update() final { return rows_; }
+  Eigen::VectorXd getValues() const final { return Eigen::VectorXd::Constant(1, value_); }
+  Eigen::VectorXd getCoefficients() const final { return Eigen::VectorXd::Ones(1); }
+  std::vector<trajopt_ifopt::Bounds> getBounds() const final { return { trajopt_ifopt::BoundZero }; }
+
+  trajopt_ifopt::Jacobian getJacobian() const final
+  {
+    trajopt_ifopt::Jacobian jac(rows_, variables_->getRows());
+    jac.coeffRef(0, var_->getIndex()) = 1.0;
+    return jac;
+  }
+
+private:
+  std::shared_ptr<const trajopt_ifopt::Var> var_;
+  double value_;
+};
+
+/** @brief The gradient entry of a cost of weight 2 on a FixedValueConstraint with @p value */
+template <typename Cost>
+double fixedValueGradient(double value)
+{
+  std::vector<std::unique_ptr<trajopt_ifopt::Node>> nodes;
+  auto node = std::make_unique<trajopt_ifopt::Node>("Node");
+  std::shared_ptr<const trajopt_ifopt::Var> var =
+      node->addVar("position", { "x" }, Eigen::VectorXd::Zero(1), { trajopt_ifopt::NoBound });
+  nodes.push_back(std::move(node));
+  auto variables = std::make_shared<trajopt_ifopt::NodesVariables>("joint-trajectory", std::move(nodes));
+
+  auto cnt = std::make_shared<FixedValueConstraint>(var, value);
+  cnt->linkWithVariables(variables);
+  const Cost cost(cnt, Eigen::VectorXd::Constant(1, 2.0));
+  return cost.getJacobian().coeff(0, var->getIndex());
+}
+
+TEST(CostWrapperUnit, NaNValueGivesANaNGradient)  // NOLINT
+{
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_TRUE(std::isnan(fixedValueGradient<trajopt_ifopt::AbsoluteCost>(nan)));
+  EXPECT_TRUE(std::isnan(fixedValueGradient<trajopt_ifopt::SquaredCost>(nan)));
+}
+
+TEST(CostWrapperUnit, InfiniteValueKeepsTheGradientSign)  // NOLINT
+{
+  const double inf = std::numeric_limits<double>::infinity();
+  EXPECT_DOUBLE_EQ(fixedValueGradient<trajopt_ifopt::AbsoluteCost>(inf), 2.0);
+  EXPECT_DOUBLE_EQ(fixedValueGradient<trajopt_ifopt::AbsoluteCost>(-inf), -2.0);
+}
 
 /** @brief Tests that GetValues and FillJacobianBlock return the correct values */
 TEST(CostWrapperUnit, SquaredCost)  // NOLINT
