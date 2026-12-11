@@ -35,11 +35,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # No macos-15-intel: Homebrew stopped building Intel bottles (September 2026), so brew builds
+        # outdated formulae from source there and the job hits the 6 h limit.
         config:
-          - runner: macos-15-intel
-            vcpkg_triplet: x64-osx-dynamic-release
-            arch: x64
-            homebrew_root: /usr/local
           - runner: macos-15
             vcpkg_triplet: arm64-osx-dynamic-release
             arch: arm64
