@@ -22,6 +22,7 @@
  * limitations under the License.
  */
 #include <trajopt_sqp/callbacks/cartesian_error_plotter.h>
+#include <trajopt_sqp/types.h>
 
 #include <trajopt_ifopt/constraints/cartesian_position_constraint.h>
 
@@ -77,8 +78,9 @@ void CartesianErrorPlottingCallback::addConstraintSet(
     cart_position_cnts_.push_back(cnt);
 }
 
-bool CartesianErrorPlottingCallback::execute(const QPProblem& problem, const trajopt_sqp::SQPResults& /*sqp_results*/)
+bool CartesianErrorPlottingCallback::execute(const QPProblem& problem, const trajopt_sqp::SQPResults& sqp_results)
 {
-  plot(problem);
+  if (sqp_results.isNewIterate())
+    plot(problem);
   return true;
 }

@@ -58,12 +58,14 @@ public:
 
   /**
    * @brief Evaluates the cost of the convexified function (ie using the stored gradient and hessian) at var_vals
+   * @details Depends only on var_vals and the last convexify(), not on the current variables.
    * @param var_vals Point at which the convex cost is calculated. Should be size num_qp_vars
    */
   virtual double evaluateTotalConvexCost(const Eigen::Ref<const Eigen::VectorXd>& var_vals) const = 0;
 
   /**
    * @brief Evaluated the cost of the convexified function (ie using the stored gradient and hessian) at var_vals
+   * @details Depends only on var_vals and the last convexify(), not on the current variables.
    * @note This will be relatively computationally expensive, as we will have to loop through all the cost components in
    * the problem and calculate their values manually.
    * @param var_vals Point at which the convex cost is calculated, size num_qp_vars. Only its NLP-variable block
@@ -88,7 +90,8 @@ public:
   /**
    * @brief Evaluate the constraint violations of the convexified problem (the stored constraint matrix) at var_vals.
    * @details Only the NLP-variable block of var_vals is read. Rows are weighted by the weights read at the last
-   * convexify(), so at the convexify point the result equals getExactConstraintViolations().
+   * convexify(), so at the convexify point the result equals getExactConstraintViolations(). Depends only on var_vals
+   * and the last convexify(), not on the current variables.
    * @param var_vals Point at which the violations are evaluated, size num_qp_vars.
    */
   virtual ConstraintViolations
@@ -101,11 +104,13 @@ public:
   virtual ConstraintViolations getExactConstraintViolations() const = 0;
   /**
    * @brief Uniformly scales the box size  (box_size_ = box_size_ * scale)
+   * @details With setBoxCapAtVariableRange(true), each entry is then capped at its variable's range
    * @param scale Value by which the box size is scaled
    */
   virtual void scaleBoxSize(double& scale) = 0;
   /**
    * @brief Sets the box size to the input vector
+   * @details With setBoxCapAtVariableRange(true), each entry is then capped at its variable's range
    * @param box_size New box size
    */
   virtual void setBoxSize(const Eigen::Ref<const Eigen::VectorXd>& box_size) = 0;
@@ -124,6 +129,16 @@ public:
    * @param sum If true, to their sum; if false, to the largest of them
    */
   virtual void setSumConstraintSetViolations(bool sum) = 0;
+
+  /**
+   * @brief Set whether setBoxSize() and scaleBoxSize() cap each box entry at its variable's range
+   * @details The capped box gives the same QP bounds as the uncapped one, also for an iterate outside its limits, which
+   * is clamped into them first; getBoxSize() returns the capped box. A variable with an infinite bound is never capped.
+   * Takes effect at the next setBoxSize() or scaleBoxSize(). TrustRegionSQPSolver::init() overwrites it with
+   * SQPParameters::trust_box_cap_at_variable_range. The default implementation never caps.
+   * @param cap If true, cap the box
+   */
+  virtual void setBoxCapAtVariableRange(bool /*cap*/) {}
 
   /** @brief Prints all members to the terminal in a human readable form */
   virtual void print() const = 0;

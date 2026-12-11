@@ -1125,7 +1125,7 @@ TEST(QPProblemMerit, ViolationAtTheToleranceIsSatisfied)  // NOLINT
     ASSERT_EQ(solver.getResults().best_constraint_violations.raw(0), solver.params.cnt_tolerance);
 
     EXPECT_TRUE(solver.verifySQPSolverConvergence());
-    solver.adjustPenalty();
+    EXPECT_FALSE(solver.adjustPenalty());
     expectVectorNear(solver.getResults().merit_error_coeffs, toVectorXd({ solver.params.initial_merit_error_coeff }));
   }
 }
@@ -1160,6 +1160,40 @@ TEST(QPProblemMerit, PenaltyInflationFollowsTheToleranceTest)  // NOLINT
   solver.init(qp);
   solver.adjustPenalty();
   expectVectorNear(solver.getResults().merit_error_coeffs, toVectorXd({ mu, inflated, mu }));
+}
+
+// Each set is raised at most max_merit_coeff_increases times, a fractional budget counting as the next integer: with
+// individual inflation only while violated, without it every set together.
+TEST(QPProblemMerit, InflationStopsAtTheBudget)  // NOLINT
+{
+  const TestVariables t = makeVariables({ toVectorXd({ 0.5, 0.0 }), toVectorXd({ 0.0, 0.0 }) });
+  auto qp = std::make_shared<trajopt_sqp::TrajOptQPProblem>(t.variables);
+  qp->addConstraintSet(std::make_shared<LinearTestSet>(
+      t.vars[0], "a", trajopt_ifopt::Bounds(0.0, 0.0), constantWeights(toVectorXd({ 2.0, 3.0 }))));
+  qp->addConstraintSet(std::make_shared<LinearTestSet>(
+      t.vars[1], "b", trajopt_ifopt::Bounds(0.0, 0.0), constantWeights(toVectorXd({ 5.0, 6.0 }))));
+  qp->setup();
+
+  trajopt_sqp::TrustRegionSQPSolver solver(std::make_shared<trajopt_sqp::OSQPEigenSolver>());
+  const double mu = solver.params.initial_merit_error_coeff;
+  const double ratio = solver.params.merit_coeff_increase_ratio;
+  for (const double budget : { 2.0, 1.5 })
+  {
+    for (const bool individually : { true, false })
+    {
+      SCOPED_TRACE(testing::Message() << "budget " << budget << ", individually " << individually);
+      solver.params.max_merit_coeff_increases = budget;
+      solver.params.inflate_constraints_individually = individually;
+      solver.init(qp);
+
+      EXPECT_TRUE(solver.adjustPenalty());
+      EXPECT_TRUE(solver.adjustPenalty());
+      EXPECT_FALSE(solver.adjustPenalty());
+      const double b_coeff = individually ? mu : mu * ratio * ratio;
+      expectVectorNear(solver.getResults().merit_error_coeffs, toVectorXd({ mu * ratio * ratio, b_coeff }));
+      EXPECT_EQ(solver.getResults().merit_coeff_increases, Eigen::Vector2i(2, individually ? 0 : 2));
+    }
+  }
 }
 
 // A squared cost keeps its curvature when the products of its Jacobian entries are small: only the linearized

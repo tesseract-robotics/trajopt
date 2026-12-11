@@ -59,6 +59,8 @@ public:
 
   void setSumConstraintSetViolations(bool sum) override;
 
+  void setBoxCapAtVariableRange(bool cap) override;
+
   void print() const override;
 
   Eigen::Index getNumNLPVars() const override;
