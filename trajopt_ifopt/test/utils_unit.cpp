@@ -24,7 +24,9 @@
  */
 #include <trajopt_common/macros.h>
 TRAJOPT_IGNORE_WARNINGS_PUSH
+#include <cmath>
 #include <ctime>
+#include <limits>
 #include <gtest/gtest.h>
 TRAJOPT_IGNORE_WARNINGS_POP
 #include <trajopt_ifopt/core/bounds.h>
@@ -272,6 +274,25 @@ TEST(UtilsUnit, calcBoundsErrorsAndViolations)  // NOLINT
     calcBoundsViolations(output2, input, bounds);
     EXPECT_TRUE(output2.isApprox(output.cwiseAbs()));
   }
+}
+
+TEST(UtilsUnit, NaNValueIsAnInfiniteViolation)  // NOLINT
+{
+  const std::vector<Bounds> bounds(3, Bounds(-1, 1));
+  Eigen::VectorXd input(3);
+  input << std::numeric_limits<double>::quiet_NaN(), 0.5, 2.0;
+
+  Eigen::VectorXd violations(3);
+  calcBoundsViolations(violations, input, bounds);
+  EXPECT_TRUE(std::isinf(violations[0]) && violations[0] > 0);
+  EXPECT_EQ(violations[1], 0.0);
+  EXPECT_EQ(violations[2], 1.0);
+
+  Eigen::VectorXd errors(3);
+  calcBoundsErrors(errors, input, bounds);
+  EXPECT_TRUE(std::isnan(errors[0]));
+  EXPECT_EQ(errors[1], 0.0);
+  EXPECT_EQ(errors[2], 1.0);
 }
 
 ////////////////////////////////////////////////////////////////////

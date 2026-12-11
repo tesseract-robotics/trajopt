@@ -25,6 +25,7 @@
 #define TRAJOPT_SQP_TEST_SCRIPTED_QP_SOLVER_H
 
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -37,6 +38,8 @@ namespace trajopt_sqp::test
 struct ScriptedSolve
 {
   std::optional<bool> succeeded;
+  /** @brief Make the first entry of the solution NaN */
+  bool non_finite_solution{ false };
 };
 
 /** @brief Forwards to a real solver, then applies the front of its script to each solve's outcome */
@@ -63,9 +66,16 @@ public:
       step = script.front();
       script.pop_front();
     }
+    last_ = step;
     return step.succeeded.value_or(succeeded);
   }
-  Eigen::VectorXd getSolution() override { return inner_->getSolution(); }
+  Eigen::VectorXd getSolution() override
+  {
+    Eigen::VectorXd solution = inner_->getSolution();
+    if (last_.non_finite_solution)
+      solution[0] = std::numeric_limits<double>::quiet_NaN();
+    return solution;
+  }
   bool updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian) override
   {
     return inner_->updateHessianMatrix(hessian);
@@ -96,6 +106,7 @@ public:
 
 private:
   std::shared_ptr<QPSolver> inner_;
+  ScriptedSolve last_;
 };
 }  // namespace trajopt_sqp::test
 

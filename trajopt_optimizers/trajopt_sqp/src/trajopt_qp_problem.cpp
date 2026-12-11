@@ -93,6 +93,30 @@ void reduceSetViolation(ConstraintViolations& out,
   out.weighted(idx) = weightedSum(err.array(), w);
 }
 
+/**
+ * @brief Linearize every row of weight exactly 0 as a constant inside its bounds, with a zero Jacobian.
+ * @details Such a row then constrains no step and adds nothing to the model, as it adds nothing to the merit, even
+ * where its values or Jacobian are not finite. The bound taken is the upper one for an upper-bounded row and the lower
+ * one otherwise, which is finite for the equality and one-sided rows that checkRowBounds admits. The row's entries stay
+ * stored, so neither the numbering of rows and columns nor the sparsity pattern depends on the weights. Nothing is
+ * modified when no weight is 0.
+ */
+void linearizeDisabledRowsAsSatisfied(Eigen::Ref<Eigen::VectorXd> values,
+                                      trajopt_ifopt::Jacobian& jac,
+                                      const Eigen::Ref<const Eigen::VectorXd>& weights,
+                                      const std::vector<trajopt_ifopt::Bounds>& bounds)
+{
+  for (Eigen::Index r = 0; r < weights.size(); ++r)
+  {
+    if (weights(r) != 0.0)
+      continue;
+    const trajopt_ifopt::Bounds& b = bounds[static_cast<std::size_t>(r)];
+    values(r) = (b.getType() == trajopt_ifopt::BoundsType::kUpperBound) ? b.getUpper() : b.getLower();
+    for (trajopt_ifopt::Jacobian::InnerIterator it(jac, r); it; ++it)
+      it.valueRef() = 0.0;
+  }
+}
+
 /** @brief Entries of a linearized row up to this magnitude are treated as zero, as trajopt_sco's cleanupAff does. */
 constexpr double SMALL_ENTRY_THRESHOLD = 1e-7;
 
@@ -840,7 +864,7 @@ void TrajOptQPProblem::Implementation::convexify()
     info.coeffs = cnt->getCoefficients();
 
     // Linearize Constraints. Small entries are zeroed before the constant below is taken from the rows, so the
-    // linear model reproduces the constraint values at x_initial.
+    // linear model reproduces the constraint values at x_initial, on every row of nonzero weight.
     trajopt_ifopt::Jacobian jac = cnt->getJacobian();
     zeroSmallEntries(jac);
 
@@ -859,6 +883,7 @@ void TrajOptQPProblem::Implementation::convexify()
     //       to calculate the merit of the solve.
     auto cc = cvp.constraint_constant.segment(constraint_matrix_row, info.rows);
     cc = cnt->getValues();
+    linearizeDisabledRowsAsSatisfied(cc, jac, info.coeffs, info.bounds);
     cc.noalias() -= jac * x_initial;
 
     for (Eigen::Index k = 0; k < jac.outerSize(); ++k)
@@ -966,10 +991,13 @@ void TrajOptQPProblem::Implementation::convexify()
 
       trajopt_ifopt::Jacobian jac = obj->getJacobian();
       // Filter the linearized rows and not their square: a product of retained entries may itself be small.
-      // The rows are filtered before the affine model is built, so it reproduces the cost values at x_initial.
+      // The rows are filtered before the affine model is built, so it reproduces the cost values at x_initial, on every
+      // row of nonzero weight.
       zeroSmallEntries(jac);
-      cache_aff_expr.create(obj->getValues(), jac, x_initial);
       const Eigen::VectorXd weights = obj->getCoefficients();
+      Eigen::VectorXd values = obj->getValues();
+      linearizeDisabledRowsAsSatisfied(values, jac, weights, info.bounds);
+      cache_aff_expr.create(values, jac, x_initial);
 
       // An equality row is charged in the objective, its weight times its squared distance from its target. A
       // one-sided row is charged its weight times its squared violation: its slack absorbs the violation of the

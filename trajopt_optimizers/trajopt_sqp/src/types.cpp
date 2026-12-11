@@ -41,6 +41,7 @@ bool SQPParameters::operator==(const SQPParameters& rhs) const
   equal &= (max_iter == rhs.max_iter);
   equal &= tesseract::common::almostEqualRelativeAndAbs(trust_shrink_ratio, rhs.trust_shrink_ratio, max_diff);
   equal &= tesseract::common::almostEqualRelativeAndAbs(trust_expand_ratio, rhs.trust_expand_ratio, max_diff);
+  equal &= (trust_shrink_to_step == rhs.trust_shrink_to_step);
   equal &= tesseract::common::almostEqualRelativeAndAbs(cnt_tolerance, rhs.cnt_tolerance, max_diff);
   equal &=
       tesseract::common::almostEqualRelativeAndAbs(max_merit_coeff_increases, rhs.max_merit_coeff_increases, max_diff);
@@ -78,6 +79,7 @@ SQPResults::SQPResults(Eigen::Index num_vars, Eigen::Index num_cnts, Eigen::Inde
   new_var_vals = Eigen::VectorXd::Zero(num_vars);
   box_size = Eigen::VectorXd::Ones(num_vars);
   merit_error_coeffs = Eigen::VectorXd::Ones(num_cnts);
+  merit_coeff_increases = Eigen::VectorXi::Zero(num_cnts);
 }
 
 void SQPResults::print() const
@@ -96,9 +98,11 @@ void SQPResults::print() const
   std::cout << "approx_merit_improve: " << approx_merit_improve << '\n';
   std::cout << "exact_merit_improve: " << exact_merit_improve << '\n';
   std::cout << "merit_improve_ratio: " << merit_improve_ratio << '\n';
+  std::cout << "trial_accepted: " << trial_accepted << '\n';
 
   std::cout << "box_size: " << box_size.transpose().format(format) << '\n';
   std::cout << "merit_error_coeffs: " << merit_error_coeffs.transpose().format(format) << '\n';
+  std::cout << "merit_coeff_increases: " << merit_coeff_increases.transpose().format(format) << '\n';
 
   std::cout << "best_constraint_violations.raw: " << best_constraint_violations.raw.transpose().format(format) << '\n';
   std::cout << "best_constraint_violations.weighted: " << best_constraint_violations.weighted.transpose().format(format)

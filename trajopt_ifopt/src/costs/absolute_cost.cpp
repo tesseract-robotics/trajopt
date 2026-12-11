@@ -24,6 +24,8 @@
 #include <trajopt_ifopt/costs/absolute_cost.h>
 #include <trajopt_ifopt/utils/ifopt_utils.h>
 
+#include <cmath>
+
 namespace trajopt_ifopt
 {
 AbsoluteCost::AbsoluteCost(const ConstraintSet::Ptr& constraint)
@@ -61,7 +63,7 @@ Jacobian AbsoluteCost::getJacobian() const
   // Get the Jacobian block from the underlying constraint
   Jacobian cnt_jac_block = constraint_->getJacobian();
 
-  // Compute signed coefficients: coeff_i = weights_[i] * sign(error_i)
+  // Compute signed coefficients: coeff_i = weights_[i] * sign(error_i); a NaN error gives a NaN coefficient
   scratch_error_.resize(constraint_->getRows());
   calcBoundsErrors(scratch_error_, constraint_->getValues(), constraint_->getBounds());
 
@@ -69,7 +71,9 @@ Jacobian AbsoluteCost::getJacobian() const
   for (Eigen::Index i = 0; i < scratch_error_.size(); ++i)
   {
     const double e = scratch_error_[i];
-    if (std::abs(e) < 1e-12)
+    if (std::isnan(e))
+      coeff[i] = e;
+    else if (std::abs(e) < 1e-12)
       coeff[i] = 0.0;  // subgradient at 0
     else if (e > 0.0)
       coeff[i] = weights_[i];
