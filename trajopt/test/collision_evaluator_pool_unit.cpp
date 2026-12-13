@@ -148,7 +148,7 @@ public:
     return q;
   }
 
-  trajopt_common::TrajOptCollisionConfig config(CollisionEvaluatorType type) const
+  static trajopt_common::TrajOptCollisionConfig config(CollisionEvaluatorType type)
   {
     trajopt_common::TrajOptCollisionConfig c(TEST_MARGIN, 1.0);
     c.collision_check_config.type = type;
@@ -164,7 +164,8 @@ public:
   void runAB(MakeA make_a, MakeB make_b, Calc calc)
   {
     std::mt19937 rng(SEED);
-    std::vector<std::shared_ptr<EvalT>> a, b;
+    std::vector<std::shared_ptr<EvalT>> a;
+    std::vector<std::shared_ptr<EvalT>> b;
     for (int i = 0; i < NUM_EVALUATORS; ++i)
     {
       a.push_back(make_a(i));
@@ -182,7 +183,8 @@ public:
     {
       const Eigen::VectorXd q0 = randomState(rng);
       const Eigen::VectorXd q1 = randomState(rng);
-      ContactResultMap ra, rb;
+      ContactResultMap ra;
+      ContactResultMap rb;
       calc(*a[static_cast<std::size_t>(i)], q0, q1, ra);
       calc(*b[static_cast<std::size_t>(i)], q0, q1, rb);
       expectSameContacts(ra, rb);
