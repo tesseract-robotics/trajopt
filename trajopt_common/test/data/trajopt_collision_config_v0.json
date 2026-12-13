@@ -1,0 +1,55 @@
+{
+    "TrajOptCollisionConfig": {
+        "enabled": true,
+        "contact_manager_config": {
+            "default_margin": {
+                "nullopt": false,
+                "data": 0.025
+            },
+            "pair_margin_override_type": 0,
+            "pair_margin_data": {
+                "lookup_table": []
+            },
+            "acm": {
+                "lookup_table": []
+            },
+            "acm_override_type": 0,
+            "modify_object_enabled": []
+        },
+        "collision_check_config": {
+            "contact_request": {
+                "type": 2,
+                "calculate_penetration": true,
+                "calculate_distance": true,
+                "contact_limit": 0,
+                "is_valid": {
+                    "polymorphic_id": 0
+                }
+            },
+            "type": 4,
+            "longest_valid_segment_length": 0.04,
+            "check_program_mode": 0,
+            "exit_condition": 0
+        },
+        "collision_coeff_data": {
+            "default_collision_coeff": 2.0,
+            "lookup_table": [
+                {
+                    "key": {
+                        "first": "link_a",
+                        "second": "link_b"
+                    },
+                    "value": 0.0
+                }
+            ],
+            "zero_coeff": [
+                {
+                    "first": "link_a",
+                    "second": "link_b"
+                }
+            ]
+        },
+        "collision_margin_buffer": 0.03,
+        "max_num_cnt": 4
+    }
+}

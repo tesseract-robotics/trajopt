@@ -47,7 +47,9 @@ target_link_libraries(
           tesseract::common_test_suite)
 target_compile_options(${PROJECT_NAME}_collision_types_unit PRIVATE ${TRAJOPT_COMPILE_OPTIONS_PRIVATE}
                                                                     ${TRAJOPT_COMPILE_OPTIONS_PUBLIC})
-target_compile_definitions(${PROJECT_NAME}_collision_types_unit PRIVATE ${TRAJOPT_COMPILE_DEFINITIONS_PUBLIC})
+target_compile_definitions(
+  ${PROJECT_NAME}_collision_types_unit PRIVATE ${TRAJOPT_COMPILE_DEFINITIONS_PUBLIC}
+                                               TRAJOPT_COMMON_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_clang_tidy(${PROJECT_NAME}_collision_types_unit ENABLE ${TRAJOPT_ENABLE_CLANG_TIDY})
 target_cxx_version(${PROJECT_NAME}_collision_types_unit PRIVATE VERSION ${TRAJOPT_CXX_VERSION})
 target_code_coverage(

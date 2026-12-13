@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<cereal>
+	<TrajOptCollisionConfig>
+		<enabled>true</enabled>
+		<contact_manager_config>
+			<default_margin>
+				<nullopt>false</nullopt>
+				<data>0.025000000000000001</data>
+			</default_margin>
+			<pair_margin_override_type>0</pair_margin_override_type>
+			<pair_margin_data>
+				<lookup_table size="dynamic"/>
+			</pair_margin_data>
+			<acm>
+				<lookup_table size="dynamic"/>
+			</acm>
+			<acm_override_type>0</acm_override_type>
+			<modify_object_enabled size="dynamic"/>
+		</contact_manager_config>
+		<collision_check_config>
+			<contact_request>
+				<type>2</type>
+				<calculate_penetration>true</calculate_penetration>
+				<calculate_distance>true</calculate_distance>
+				<contact_limit>0</contact_limit>
+				<is_valid>
+					<polymorphic_id>0</polymorphic_id>
+				</is_valid>
+			</contact_request>
+			<type>4</type>
+			<longest_valid_segment_length>0.040000000000000001</longest_valid_segment_length>
+			<check_program_mode>0</check_program_mode>
+			<exit_condition>0</exit_condition>
+		</collision_check_config>
+		<collision_coeff_data>
+			<default_collision_coeff>2</default_collision_coeff>
+			<lookup_table size="dynamic">
+				<value0>
+					<key>
+						<first>link_a</first>
+						<second>link_b</second>
+					</key>
+					<value>0</value>
+				</value0>
+			</lookup_table>
+			<zero_coeff size="dynamic">
+				<value0>
+					<first>link_a</first>
+					<second>link_b</second>
+				</value0>
+			</zero_coeff>
+		</collision_coeff_data>
+		<collision_margin_buffer>0.029999999999999999</collision_margin_buffer>
+		<max_num_cnt>4</max_num_cnt>
+	</TrajOptCollisionConfig>
+</cereal>
+
