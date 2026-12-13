@@ -34,7 +34,7 @@ TRAJOPT_IGNORE_WARNINGS_POP
 
 #include <trajopt_ifopt/constraints/collision/continuous_collision_constraint.h>
 #include <trajopt_ifopt/constraints/collision/continuous_collision_evaluators.h>
-#include <trajopt_ifopt/constraints/collision/weighted_average_methods.h>
+#include <trajopt_ifopt/constraints/collision/max_error_gradient_methods.h>
 #include <trajopt_ifopt/variable_sets/nodes_variables.h>
 #include <trajopt_ifopt/variable_sets/node.h>
 #include <trajopt_ifopt/variable_sets/var.h>
@@ -198,20 +198,19 @@ Jacobian ContinuousCollisionConstraint::getJacobian() const
   if (collision_data_->gradient_results_sets.empty())
     return jac;
 
+  // Each row's value is the max error of its set (see getValues), so its Jacobian is the gradient of the contact that
+  // attains that max
   /** @todo Should use triplet list and setFromTriplets */
   const std::size_t cnt = std::min(collision_data_->gradient_results_sets.size(), bounds_.size());
   if (!vars0_fixed_)
   {
+    const MaxErrorType max_error_type = vars1_fixed_ ? MaxErrorType::T0 : MaxErrorType::T0_T1;
     for (std::size_t i = 0; i < cnt; ++i)
     {
       const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
       if (r.max_error[0].has_error[0] || r.max_error[1].has_error[0])
       {
-        double max_error_with_buffer = r.getMaxErrorWithBufferT0();
-        if (!vars1_fixed_)
-          max_error_with_buffer = r.getMaxErrorWithBuffer();
-
-        Eigen::VectorXd grad_vec = getWeightedAvgGradientT0(r, max_error_with_buffer, position_vars_[0]->size());
+        Eigen::VectorXd grad_vec = getMaxErrorGradientT0(r, max_error_type, position_vars_[0]->size());
 
         // Collision is 1 x n_dof
         for (int j = 0; j < n_dof_; j++)
@@ -222,16 +221,13 @@ Jacobian ContinuousCollisionConstraint::getJacobian() const
 
   if (!vars1_fixed_)
   {
+    const MaxErrorType max_error_type = vars0_fixed_ ? MaxErrorType::T1 : MaxErrorType::T0_T1;
     for (std::size_t i = 0; i < cnt; ++i)
     {
       const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
       if (r.max_error[0].has_error[1] || r.max_error[1].has_error[1])
       {
-        double max_error_with_buffer = r.getMaxErrorWithBufferT1();
-        if (!vars0_fixed_)
-          max_error_with_buffer = r.getMaxErrorWithBuffer();
-
-        Eigen::VectorXd grad_vec = getWeightedAvgGradientT1(r, max_error_with_buffer, position_vars_[1]->size());
+        Eigen::VectorXd grad_vec = getMaxErrorGradientT1(r, max_error_type, position_vars_[1]->size());
 
         // Collision is 1 x n_dof
         for (int j = 0; j < n_dof_; j++)
