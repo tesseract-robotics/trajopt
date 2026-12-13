@@ -218,6 +218,36 @@ TEST(TrajoptCommonYAMLTestFixture, TrajOptCollisionConfigRoundTripUnit)  // NOLI
   EXPECT_EQ(c_out.max_num_cnt, c_in.max_num_cnt);
 }
 
+TEST(TrajoptCommonYAMLTestFixture, TrajOptCollisionConfigSmoothMaxTemperatureUnit)  // NOLINT
+{
+  {  // unset by default, and absent from the encoding while unset
+    const trajopt_common::TrajOptCollisionConfig c;
+    EXPECT_FALSE(c.smooth_max_temperature.has_value());
+    const YAML::Node n(c);
+    EXPECT_FALSE(n["smooth_max_temperature"]);
+    EXPECT_EQ(n.as<trajopt_common::TrajOptCollisionConfig>(), c);
+  }
+
+  {  // decode
+    const YAML::Node n = YAML::Load("smooth_max_temperature: 0.002");
+    auto c = n.as<trajopt_common::TrajOptCollisionConfig>();
+    ASSERT_TRUE(c.smooth_max_temperature.has_value());
+    EXPECT_NEAR(c.smooth_max_temperature.value(), 0.002, 1e-12);  // NOLINT
+  }
+
+  {  // round trip and equality
+    trajopt_common::TrajOptCollisionConfig c_in;
+    c_in.smooth_max_temperature = 0.003;
+
+    YAML::Node n(c_in);
+    auto c_out = n.as<trajopt_common::TrajOptCollisionConfig>();
+    ASSERT_TRUE(c_out.smooth_max_temperature.has_value());
+    EXPECT_NEAR(c_out.smooth_max_temperature.value(), 0.003, 1e-12);  // NOLINT
+    EXPECT_EQ(c_out, c_in);
+    EXPECT_NE(c_out, trajopt_common::TrajOptCollisionConfig());
+  }
+}
+
 TEST(TrajoptCommonYAMLTestFixture, CollisionCoeffDataLinkIdPairLookupUnit)  // NOLINT
 {
   using namespace tesseract::common;

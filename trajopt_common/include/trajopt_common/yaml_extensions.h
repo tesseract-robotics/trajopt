@@ -91,6 +91,8 @@ struct convert<trajopt_common::TrajOptCollisionConfig>
     node["collision_coeff_data"] = rhs.collision_coeff_data;
     node["collision_margin_buffer"] = rhs.collision_margin_buffer;
     node["max_num_cnt"] = rhs.max_num_cnt;
+    if (rhs.smooth_max_temperature.has_value())
+      node["smooth_max_temperature"] = rhs.smooth_max_temperature.value();
     return node;
   }
 
@@ -114,6 +116,9 @@ struct convert<trajopt_common::TrajOptCollisionConfig>
 
     if (const YAML::Node& n = node["max_num_cnt"])
       rhs.max_num_cnt = n.as<int>();
+
+    if (const YAML::Node& n = node["smooth_max_temperature"])
+      rhs.smooth_max_temperature = n.as<double>();
 
     // Optional: scale contact manager margins if provided
     if (const YAML::Node& n = node["scale_margins"])

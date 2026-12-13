@@ -34,7 +34,7 @@ TRAJOPT_IGNORE_WARNINGS_POP
 
 #include <trajopt_ifopt/constraints/collision/continuous_collision_constraint.h>
 #include <trajopt_ifopt/constraints/collision/continuous_collision_evaluators.h>
-#include <trajopt_ifopt/constraints/collision/max_error_gradient_methods.h>
+#include <trajopt_ifopt/constraints/collision/smooth_max_error_methods.h>
 #include <trajopt_ifopt/variable_sets/nodes_variables.h>
 #include <trajopt_ifopt/variable_sets/node.h>
 #include <trajopt_ifopt/variable_sets/var.h>
@@ -117,13 +117,15 @@ Eigen::VectorXd ContinuousCollisionConstraint::getValues() const
   if (collision_data_->gradient_results_sets.empty())
     return values;
 
+  // Each row's value is the smooth max of its set's contact errors, so it stays differentiable where contacts tie
+  const double temperature = collision_evaluator_->getSmoothMaxTemperature();
   const auto cnt = std::min<std::size_t>(bounds_.size(), collision_data_->gradient_results_sets.size());
   if (!vars0_fixed_ && !vars1_fixed_)
   {
     for (std::size_t i = 0; i < cnt; ++i)
     {
       const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
-      values(static_cast<Eigen::Index>(i)) = r.getMaxError();
+      values(static_cast<Eigen::Index>(i)) = getSmoothMaxError(r, MaxErrorType::T0_T1, temperature);
     }
   }
   else if (!vars0_fixed_)
@@ -132,7 +134,7 @@ Eigen::VectorXd ContinuousCollisionConstraint::getValues() const
     {
       const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
       if (r.max_error[0].has_error[0] || r.max_error[1].has_error[0])
-        values(static_cast<Eigen::Index>(i)) = r.getMaxErrorT0();
+        values(static_cast<Eigen::Index>(i)) = getSmoothMaxError(r, MaxErrorType::T0, temperature);
     }
   }
   else
@@ -141,7 +143,7 @@ Eigen::VectorXd ContinuousCollisionConstraint::getValues() const
     {
       const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
       if (r.max_error[0].has_error[1] || r.max_error[1].has_error[1])
-        values(static_cast<Eigen::Index>(i)) = r.getMaxErrorT1();
+        values(static_cast<Eigen::Index>(i)) = getSmoothMaxError(r, MaxErrorType::T1, temperature);
     }
   }
 
@@ -198,8 +200,9 @@ Jacobian ContinuousCollisionConstraint::getJacobian() const
   if (collision_data_->gradient_results_sets.empty())
     return jac;
 
-  // Each row's value is the max error of its set (see getValues), so its Jacobian is the gradient of the contact that
-  // attains that max
+  // Each row's value is the smooth max of its set's contact errors (see getValues), so its Jacobian is that smooth
+  // max's gradient
+  const double temperature = collision_evaluator_->getSmoothMaxTemperature();
   /** @todo Should use triplet list and setFromTriplets */
   const std::size_t cnt = std::min(collision_data_->gradient_results_sets.size(), bounds_.size());
   if (!vars0_fixed_)
@@ -210,7 +213,8 @@ Jacobian ContinuousCollisionConstraint::getJacobian() const
       const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
       if (r.max_error[0].has_error[0] || r.max_error[1].has_error[0])
       {
-        Eigen::VectorXd grad_vec = getMaxErrorGradientT0(r, max_error_type, position_vars_[0]->size());
+        Eigen::VectorXd grad_vec =
+            getSmoothMaxErrorGradientT0(r, max_error_type, temperature, position_vars_[0]->size());
 
         // Collision is 1 x n_dof
         for (int j = 0; j < n_dof_; j++)
@@ -227,7 +231,8 @@ Jacobian ContinuousCollisionConstraint::getJacobian() const
       const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
       if (r.max_error[0].has_error[1] || r.max_error[1].has_error[1])
       {
-        Eigen::VectorXd grad_vec = getMaxErrorGradientT1(r, max_error_type, position_vars_[1]->size());
+        Eigen::VectorXd grad_vec =
+            getSmoothMaxErrorGradientT1(r, max_error_type, temperature, position_vars_[1]->size());
 
         // Collision is 1 x n_dof
         for (int j = 0; j < n_dof_; j++)

@@ -29,6 +29,7 @@ TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <array>
 #include <memory>
 #include <functional>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <tesseract/collision/types.h>
@@ -175,6 +176,18 @@ struct TrajOptCollisionConfig
    * @note This is only used by trajopt_ifopt because the constraints size must be fixed.
    */
   int max_num_cnt{ 3 };
+
+  /**
+   * @brief Temperature (m) of the log-sum-exp smooth max that aggregates a constraint row's contact errors.
+   * @details A row's value is t * log(sum_k exp(e_k / t)) over its contacts' errors e_k, which lies in
+   * [max_k e_k, max_k e_k + t * log(n)] for n contacts, so it never reports less than the worst contact. Contacts
+   * whose error is within a few t of the worst share the row's gradient; the rest get exponentially small weight.
+   * If unset, t is collision_check_config.longest_valid_segment_length: consecutive casts of a segment move a point
+   * by up to that length, so their errors differ by up to that much, and the smooth max blends across them instead of
+   * switching between them.
+   * @note This is only used by trajopt_ifopt's ContinuousCollisionConstraint. It must be positive.
+   */
+  std::optional<double> smooth_max_temperature;
 
   bool operator==(const TrajOptCollisionConfig& rhs) const;
   bool operator!=(const TrajOptCollisionConfig& rhs) const;

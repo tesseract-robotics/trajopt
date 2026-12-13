@@ -6,6 +6,7 @@
 #include <tesseract/collision/cereal_serialization.h>
 
 #include <cereal/cereal.hpp>
+#include <cereal/types/optional.hpp>
 #include <cereal/types/unordered_map.hpp>
 #include <cereal/types/unordered_set.hpp>
 #include <cereal/types/utility.hpp>
@@ -53,6 +54,7 @@ void serialize(Archive& ar, TrajOptCollisionConfig& obj)
   ar(cereal::make_nvp("collision_coeff_data", obj.collision_coeff_data));
   ar(cereal::make_nvp("collision_margin_buffer", obj.collision_margin_buffer));
   ar(cereal::make_nvp("max_num_cnt", obj.max_num_cnt));
+  ar(cereal::make_nvp("smooth_max_temperature", obj.smooth_max_temperature));
 }
 
 }  // namespace trajopt_common

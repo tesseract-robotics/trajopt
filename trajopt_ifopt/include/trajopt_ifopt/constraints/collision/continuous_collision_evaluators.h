@@ -86,6 +86,12 @@ public:
   virtual double getCollisionMarginBuffer() const = 0;
 
   /**
+   * @brief Get the temperature (m) of the smooth max that aggregates a constraint row's contact errors
+   * @see trajopt_common::TrajOptCollisionConfig::smooth_max_temperature
+   */
+  virtual double getSmoothMaxTemperature() const = 0;
+
+  /**
    * @brief Get the collision margin information.
    * @return Collision margin information
    */
@@ -135,6 +141,8 @@ public:
 
   double getCollisionMarginBuffer() const override final;
 
+  double getSmoothMaxTemperature() const override final;
+
   const tesseract::common::CollisionMarginData& getCollisionMarginData() const override final;
 
   const trajopt_common::CollisionCoeffData& getCollisionCoeffData() const override final;
@@ -147,6 +155,7 @@ private:
   tesseract::common::CollisionMarginData margin_data_;
   trajopt_common::CollisionCoeffData coeff_data_;
   double margin_buffer_{ 0.0 };
+  double smooth_max_temperature_{ 0.0 };
   tesseract::collision::CollisionCheckConfig collision_check_config_;
   bool single_timestep_{ false };
   std::unordered_set<tesseract::common::LinkId> env_active_link_ids_;
@@ -193,6 +202,8 @@ public:
 
   double getCollisionMarginBuffer() const override final;
 
+  double getSmoothMaxTemperature() const override final;
+
   const tesseract::common::CollisionMarginData& getCollisionMarginData() const override final;
 
   const trajopt_common::CollisionCoeffData& getCollisionCoeffData() const override final;
@@ -205,6 +216,7 @@ private:
   tesseract::common::CollisionMarginData margin_data_;
   trajopt_common::CollisionCoeffData coeff_data_;
   double margin_buffer_{ 0.0 };
+  double smooth_max_temperature_{ 0.0 };
   tesseract::collision::CollisionCheckConfig collision_check_config_;
   std::unordered_set<tesseract::common::LinkId> env_active_link_ids_;
   std::unordered_set<tesseract::common::LinkId> manip_active_link_ids_;

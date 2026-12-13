@@ -44,9 +44,14 @@ LVSContinuousCollisionEvaluator::LVSContinuousCollisionEvaluator(
     bool dynamic_environment)
   : manip_(std::move(manip))
   , env_(std::move(env))
+  , smooth_max_temperature_(collision_config.smooth_max_temperature.value_or(
+        collision_config.collision_check_config.longest_valid_segment_length))
   , collision_check_config_(collision_config.collision_check_config)
   , dynamic_environment_(dynamic_environment)
 {
+  if (!(smooth_max_temperature_ > 0))
+    throw std::runtime_error("LVSContinuousCollisionEvaluator, smooth_max_temperature must be positive");
+
   if (collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::CONTINUOUS &&
       collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::LVS_CONTINUOUS)
   {
@@ -232,6 +237,8 @@ void LVSContinuousCollisionEvaluator::calcCollisionsHelper(tesseract::collision:
 
 double LVSContinuousCollisionEvaluator::getCollisionMarginBuffer() const { return margin_buffer_; }
 
+double LVSContinuousCollisionEvaluator::getSmoothMaxTemperature() const { return smooth_max_temperature_; }
+
 const tesseract::common::CollisionMarginData& LVSContinuousCollisionEvaluator::getCollisionMarginData() const
 {
   return margin_data_;
@@ -253,9 +260,14 @@ LVSDiscreteCollisionEvaluator::LVSDiscreteCollisionEvaluator(
     bool dynamic_environment)
   : manip_(std::move(manip))
   , env_(std::move(env))
+  , smooth_max_temperature_(collision_config.smooth_max_temperature.value_or(
+        collision_config.collision_check_config.longest_valid_segment_length))
   , collision_check_config_(collision_config.collision_check_config)
   , dynamic_environment_(dynamic_environment)
 {
+  if (!(smooth_max_temperature_ > 0))
+    throw std::runtime_error("LVSDiscreteCollisionEvaluator, smooth_max_temperature must be positive");
+
   if (collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::LVS_DISCRETE)
     throw std::runtime_error("LVSDiscreteCollisionEvaluator, should be configured with LVS_DISCRETE");
 
@@ -424,6 +436,8 @@ void LVSDiscreteCollisionEvaluator::calcCollisionsHelper(tesseract::collision::C
 }
 
 double LVSDiscreteCollisionEvaluator::getCollisionMarginBuffer() const { return margin_buffer_; }
+
+double LVSDiscreteCollisionEvaluator::getSmoothMaxTemperature() const { return smooth_max_temperature_; }
 
 const tesseract::common::CollisionMarginData& LVSDiscreteCollisionEvaluator::getCollisionMarginData() const
 {
