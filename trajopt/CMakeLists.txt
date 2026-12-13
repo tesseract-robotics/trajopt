@@ -30,6 +30,7 @@ set(TRAJOPT_SOURCE_FILES
     src/trajectory_costs.cpp
     src/kinematic_terms.cpp
     src/collision_terms.cpp
+    src/contact_manager_pool.cpp
     src/json_marshal.cpp
     src/problem_description.cpp
     src/typedefs.cpp
