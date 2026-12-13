@@ -310,6 +310,22 @@ TEST(TrajOptCollisionConfigUnit, SerializesSmoothMaxTemperature)  // NOLINT
   EXPECT_FALSE(config == makeArchivedConfigV0());
 }
 
+TEST(TrajOptCollisionConfigUnit, SmoothMaxTemperatureResolution)  // NOLINT
+{
+  trajopt_common::TrajOptCollisionConfig config = makeArchivedConfigV0();
+  EXPECT_EQ(config.getSmoothMaxTemperature(), config.collision_check_config.longest_valid_segment_length);
+
+  config.smooth_max_temperature = 0.002;
+  EXPECT_EQ(config.getSmoothMaxTemperature(), 0.002);
+
+  config.smooth_max_temperature = 0.0;
+  EXPECT_THROW(config.getSmoothMaxTemperature(), std::runtime_error);  // NOLINT
+
+  config.smooth_max_temperature.reset();
+  config.collision_check_config.longest_valid_segment_length = -1.0;
+  EXPECT_THROW(config.getSmoothMaxTemperature(), std::runtime_error);  // NOLINT
+}
+
 int main(int argc, char** argv)
 {
   testing::InitGoogleTest(&argc, argv);

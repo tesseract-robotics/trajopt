@@ -34,21 +34,24 @@ TRAJOPT_IGNORE_WARNINGS_POP
 
 namespace trajopt_ifopt
 {
+DiscreteCollisionEvaluator::DiscreteCollisionEvaluator(const trajopt_common::TrajOptCollisionConfig& collision_config)
+  : smooth_max_temperature_(collision_config.getSmoothMaxTemperature())
+{
+}
+
+double DiscreteCollisionEvaluator::getSmoothMaxTemperature() const { return smooth_max_temperature_; }
+
 SingleTimestepCollisionEvaluator::SingleTimestepCollisionEvaluator(
     std::shared_ptr<const tesseract::kinematics::JointGroup> manip,
     std::shared_ptr<const tesseract::environment::Environment> env,
     const trajopt_common::TrajOptCollisionConfig& collision_config,
     bool dynamic_environment)
-  : manip_(std::move(manip))
+  : DiscreteCollisionEvaluator(collision_config)
+  , manip_(std::move(manip))
   , env_(std::move(env))
-  , smooth_max_temperature_(collision_config.smooth_max_temperature.value_or(
-        collision_config.collision_check_config.longest_valid_segment_length))
   , collision_check_config_(collision_config.collision_check_config)
   , dynamic_environment_(dynamic_environment)
 {
-  if (!(smooth_max_temperature_ > 0))
-    throw std::runtime_error("SingleTimestepCollisionEvaluator, smooth_max_temperature must be positive");
-
   if (collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::DISCRETE)
     throw std::runtime_error("SingleTimestepCollisionEvaluator, should be configured with DISCRETE");
 
@@ -176,8 +179,6 @@ void SingleTimestepCollisionEvaluator::calcCollisionsHelper(const Eigen::Ref<con
 }
 
 double SingleTimestepCollisionEvaluator::getCollisionMarginBuffer() const { return margin_buffer_; }
-
-double SingleTimestepCollisionEvaluator::getSmoothMaxTemperature() const { return smooth_max_temperature_; }
 
 const tesseract::common::CollisionMarginData& SingleTimestepCollisionEvaluator::getCollisionMarginData() const
 {

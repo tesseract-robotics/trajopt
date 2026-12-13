@@ -26,6 +26,7 @@
 #include <cassert>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace trajopt_common
 {
@@ -119,6 +120,15 @@ TrajOptCollisionConfig::TrajOptCollisionConfig(double margin,
   , collision_check_config(std::move(request), type, longest_valid_segment_length, check_program_mode)
   , collision_coeff_data(coeff)
 {
+}
+
+double TrajOptCollisionConfig::getSmoothMaxTemperature() const
+{
+  const double temperature = smooth_max_temperature.value_or(collision_check_config.longest_valid_segment_length);
+  if (!(temperature > 0))
+    throw std::runtime_error("TrajOptCollisionConfig, smooth_max_temperature must be positive, got " +
+                             std::to_string(temperature));
+  return temperature;
 }
 
 bool TrajOptCollisionConfig::operator==(const TrajOptCollisionConfig& rhs) const

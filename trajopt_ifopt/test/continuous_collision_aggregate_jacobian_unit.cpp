@@ -8,6 +8,7 @@ TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <filesystem>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 TRAJOPT_IGNORE_WARNINGS_POP
@@ -329,6 +330,43 @@ TEST_F(ContinuousCollisionAggregateJacobianUnit, SmoothMaxTemperature)  // NOLIN
 
   config.smooth_max_temperature = -temperature;
   EXPECT_ANY_THROW(LVSDiscreteCollisionEvaluator(manip, env, config));  // NOLINT
+}
+
+namespace
+{
+/** @brief An evaluator written without the smooth max temperature, as a subclass outside this package may be */
+class EvaluatorWithoutConfig : public ContinuousCollisionEvaluator
+{
+public:
+  void calcCollisionData(trajopt_common::CollisionCacheData& /*collision_data*/,
+                         const Eigen::Ref<const Eigen::VectorXd>& /*dof_vals0*/,
+                         const Eigen::Ref<const Eigen::VectorXd>& /*dof_vals1*/,
+                         bool /*vars0_fixed*/,
+                         bool /*vars1_fixed*/,
+                         std::size_t /*max_allowed*/) override
+  {
+  }
+  double getCollisionMarginBuffer() const override { return 0; }
+  const tesseract::common::CollisionMarginData& getCollisionMarginData() const override { return margin_data_; }
+  const trajopt_common::CollisionCoeffData& getCollisionCoeffData() const override { return coeff_data_; }
+  const tesseract::kinematics::JointGroup& getJointGroup() const override
+  {
+    throw std::runtime_error("EvaluatorWithoutConfig has no joint group");
+  }
+
+private:
+  tesseract::common::CollisionMarginData margin_data_;
+  trajopt_common::CollisionCoeffData coeff_data_;
+};
+}  // namespace
+
+/**
+ * @brief An evaluator constructed without a config has the temperature of a default config
+ */
+TEST_F(ContinuousCollisionAggregateJacobianUnit, SmoothMaxTemperatureWithoutConfig)  // NOLINT
+{
+  const EvaluatorWithoutConfig evaluator;
+  EXPECT_EQ(evaluator.getSmoothMaxTemperature(), trajopt_common::TrajOptCollisionConfig().getSmoothMaxTemperature());
 }
 
 int main(int argc, char** argv)

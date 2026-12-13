@@ -190,6 +190,13 @@ struct TrajOptCollisionConfig
    */
   std::optional<double> smooth_max_temperature;
 
+  /**
+   * @brief The smooth max temperature (m) in effect: smooth_max_temperature if set, else
+   * collision_check_config.longest_valid_segment_length
+   * @throws std::runtime_error if it is not positive
+   */
+  double getSmoothMaxTemperature() const;
+
   bool operator==(const TrajOptCollisionConfig& rhs) const;
   bool operator!=(const TrajOptCollisionConfig& rhs) const;
 };
