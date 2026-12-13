@@ -185,7 +185,8 @@ struct TrajOptCollisionConfig
    * If unset, t is collision_check_config.longest_valid_segment_length: consecutive casts of a segment move a point
    * by up to that length, so their errors differ by up to that much, and the smooth max blends across them instead of
    * switching between them.
-   * @note This is only used by trajopt_ifopt's ContinuousCollisionConstraint. It must be positive.
+   * @note This is only used by trajopt_ifopt's ContinuousCollisionConstraint and DiscreteCollisionConstraint. It must
+   * be positive.
    */
   std::optional<double> smooth_max_temperature;
 

@@ -34,7 +34,7 @@ TRAJOPT_IGNORE_WARNINGS_POP
 
 #include <trajopt_ifopt/constraints/collision/discrete_collision_constraint.h>
 #include <trajopt_ifopt/constraints/collision/discrete_collision_evaluators.h>
-#include <trajopt_ifopt/constraints/collision/weighted_average_methods.h>
+#include <trajopt_ifopt/constraints/collision/smooth_max_error_methods.h>
 #include <trajopt_ifopt/variable_sets/nodes_variables.h>
 #include <trajopt_ifopt/variable_sets/node.h>
 #include <trajopt_ifopt/variable_sets/var.h>
@@ -102,11 +102,13 @@ Eigen::VectorXd DiscreteCollisionConstraint::getValues() const
   if (collision_data_->gradient_results_sets.empty())
     return values;
 
+  // Each row's value is the smooth max of its set's contact errors, so it stays differentiable where contacts tie
+  const double temperature = collision_evaluator_->getSmoothMaxTemperature();
   const std::size_t cnt = std::min(bounds_.size(), collision_data_->gradient_results_sets.size());
   for (std::size_t i = 0; i < cnt; ++i)
   {
     const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
-    values(static_cast<Eigen::Index>(i)) = r.getMaxErrorT0();
+    values(static_cast<Eigen::Index>(i)) = getSmoothMaxError(r, MaxErrorType::T0, temperature);
   }
 
   return values;
@@ -132,12 +134,15 @@ Jacobian DiscreteCollisionConstraint::getJacobian() const
   if (collision_data_->gradient_results_sets.empty())
     return jac;
 
+  // Each row's value is the smooth max of its set's contact errors (see getValues), so its Jacobian is that smooth
+  // max's gradient
+  const double temperature = collision_evaluator_->getSmoothMaxTemperature();
   /** @todo Probably should use a triplet list and setFromTriplets */
   const std::size_t cnt = std::min(bounds_.size(), collision_data_->gradient_results_sets.size());
   for (std::size_t i = 0; i < cnt; ++i)
   {
     const trajopt_common::GradientResultsSet& r = collision_data_->gradient_results_sets[i];
-    Eigen::VectorXd grad_vec = getWeightedAvgGradientT0(r, r.getMaxErrorWithBufferT0(), position_var_->size());
+    Eigen::VectorXd grad_vec = getSmoothMaxErrorGradientT0(r, MaxErrorType::T0, temperature, position_var_->size());
 
     // Collision is 1 x n_dof
     for (int j = 0; j < n_dof_; j++)
