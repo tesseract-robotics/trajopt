@@ -178,7 +178,7 @@ Jacobian ContinuousCollisionNumericalConstraint::getJacobian() const
   const double margin_buffer = collision_evaluator_->getCollisionMarginBuffer();
 
   // Calculate collisions
-  Eigen::VectorXd joint_vals0 = position_vars_[0]->value();
+  const Eigen::VectorXd joint_vals0 = position_vars_[0]->value();
   const Eigen::VectorXd joint_vals1 = position_vars_[1]->value();
 
   trajopt_common::CollisionCacheData collision_data_delta;
@@ -190,8 +190,12 @@ Jacobian ContinuousCollisionNumericalConstraint::getJacobian() const
     for (int j = 0; j < n_dof_; j++)
     {
       jv(j) += delta;
-      collision_evaluator_->calcCollisionData(
-          collision_data_delta, jv, joint_vals1, vars0_fixed_, vars1_fixed_, bounds_.size());
+      if (p == 0)
+        collision_evaluator_->calcCollisionData(
+            collision_data_delta, jv, joint_vals1, vars0_fixed_, vars1_fixed_, bounds_.size());
+      else
+        collision_evaluator_->calcCollisionData(
+            collision_data_delta, joint_vals0, jv, vars0_fixed_, vars1_fixed_, bounds_.size());
 
       for (int i = 0; i < static_cast<int>(cnt); ++i)
       {
