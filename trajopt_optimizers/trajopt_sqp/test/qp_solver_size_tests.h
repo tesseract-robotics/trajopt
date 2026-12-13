@@ -27,7 +27,9 @@
 #include <trajopt_common/macros.h>
 TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <memory>
+#include <vector>
 TRAJOPT_IGNORE_WARNINGS_POP
 
 #include <trajopt_ifopt/core/eigen_types.h>
@@ -63,11 +65,17 @@ void expectSizeMismatch(Update update, QPInput input, Eigen::Index expected, Eig
   }
 }
 
-/** @brief A row-major matrix of the given size with ones on its diagonal */
+/**
+ * @brief A row-major matrix of the given size with ones on its diagonal
+ * @details Built from triplets: SparseMatrix::setIdentity() asserts a square matrix.
+ */
 inline trajopt_ifopt::Jacobian makeIdentityLike(Eigen::Index rows, Eigen::Index cols)
 {
+  std::vector<Eigen::Triplet<double>> diagonal;
+  for (Eigen::Index i = 0; i < std::min(rows, cols); ++i)
+    diagonal.emplace_back(i, i, 1.0);
   trajopt_ifopt::Jacobian matrix(rows, cols);
-  matrix.setIdentity();
+  matrix.setFromTriplets(diagonal.begin(), diagonal.end());
   return matrix;
 }
 
