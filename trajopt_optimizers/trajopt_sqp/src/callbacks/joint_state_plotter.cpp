@@ -22,6 +22,7 @@
  * limitations under the License.
  */
 #include <trajopt_sqp/callbacks/joint_state_plotter.h>
+#include <trajopt_sqp/types.h>
 
 #include <trajopt_ifopt/variable_sets/nodes_variables.h>
 #include <trajopt_ifopt/variable_sets/node.h>
@@ -60,8 +61,9 @@ void JointStatePlottingCallback::addVariableSet(
   for (const auto& cnt : joint_positions)
     joint_positions_.push_back(cnt);
 }
-bool JointStatePlottingCallback::execute(const QPProblem& problem, const SQPResults& /*sqp_results*/)
+bool JointStatePlottingCallback::execute(const QPProblem& problem, const SQPResults& sqp_results)
 {
-  plot(problem);
+  if (sqp_results.isNewIterate())
+    plot(problem);
   return true;
 }

@@ -36,6 +36,10 @@ TRAJOPT_IGNORE_WARNINGS_POP
 
 namespace trajopt_sqp
 {
+/**
+ * @brief SQPCallback that plots the collision results of the problem's collision constraints
+ * @details Acts only on a new iterate (SQPResults::isNewIterate()): the initial point or an accepted trial
+ */
 class CollisionPlottingCallback : public SQPCallback
 {
 public:

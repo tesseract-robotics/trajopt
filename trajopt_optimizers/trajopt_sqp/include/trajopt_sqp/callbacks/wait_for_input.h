@@ -36,6 +36,7 @@ namespace trajopt_sqp
 /**
  * @brief Calls the waitForInput function in the plotter. Use to pause the optimization while displaying intermediate
  * results
+ * @details Acts only on a new iterate (SQPResults::isNewIterate()): the initial point or an accepted trial
  */
 class WaitForInputCallback : public SQPCallback
 {

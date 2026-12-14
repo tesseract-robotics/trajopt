@@ -23,6 +23,7 @@
  * limitations under the License.
  */
 #include <trajopt_sqp/callbacks/clear_plotter.h>
+#include <trajopt_sqp/types.h>
 #include <tesseract/visualization/visualization.h>
 
 using namespace trajopt_sqp;
@@ -32,8 +33,9 @@ ClearPlotterCallback::ClearPlotterCallback(std::shared_ptr<tesseract::visualizat
 {
 }
 
-bool ClearPlotterCallback::execute(const QPProblem& /*problem*/, const SQPResults&)
+bool ClearPlotterCallback::execute(const QPProblem& /*problem*/, const SQPResults& sqp_results)
 {
-  plotter_->clear();
+  if (sqp_results.isNewIterate())
+    plotter_->clear();
   return true;
 }
