@@ -38,6 +38,32 @@ void throwIfAssembled(const NodesVariables* parent, const std::string& node_name
 Node::Node(std::string node_name) : name_(std::move(node_name)) {}
 Node::~Node() = default;
 
+Node::Node(Node&& other) noexcept
+  : name_(std::move(other.name_))
+  , vars_(std::move(other.vars_))
+  , vars_by_name_(std::move(other.vars_by_name_))
+  , length_(other.length_)
+  , parent_(other.parent_)
+{
+  for (auto& var : vars_)
+    var->parent_ = this;
+}
+
+Node& Node::operator=(Node&& other) noexcept
+{
+  if (this == &other)
+    return *this;
+
+  name_ = std::move(other.name_);
+  vars_ = std::move(other.vars_);
+  vars_by_name_ = std::move(other.vars_by_name_);
+  length_ = other.length_;
+  parent_ = other.parent_;
+  for (auto& var : vars_)
+    var->parent_ = this;
+  return *this;
+}
+
 const std::string& Node::getName() const { return name_; }
 const NodesVariables* Node::getParent() const { return parent_; }
 
