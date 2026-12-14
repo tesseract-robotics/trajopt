@@ -87,7 +87,7 @@ public:
   Var(Eigen::Index index,
       std::string identifier,
       std::vector<std::string> names,
-      const Eigen::VectorXd& values,
+      Eigen::VectorXd values,
       std::vector<Bounds> bounds,
       Node* parent = nullptr);
 

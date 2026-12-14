@@ -69,7 +69,6 @@ std::shared_ptr<const Var> Node::getVar(const std::string& name) const { return 
 void Node::setVarBounds(const std::string& name, const std::vector<Bounds>& bounds)
 {
   throwIfAssembled(parent_, name_, "change bounds");
-
   vars_by_name_.at(name)->setBounds(bounds);
 }
 
