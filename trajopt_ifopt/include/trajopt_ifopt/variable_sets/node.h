@@ -138,8 +138,7 @@ public:
   /**
    * @brief Replace the bounds of a variable and clamp its values into them.
    *
-   * A warning is logged if a value changes. Must be called before the node is moved into a
-   * @ref NodesVariables, which copies the bounds on assembly and would not see the change.
+   * A warning is logged if a value changes.
    *
    * @param name   Variable name as passed to @ref addVar().
    * @param bounds Per-element bounds (size must match the size of the variable).

@@ -19,6 +19,7 @@
  * limitations under the License.
  */
 #include <trajopt_ifopt/variable_sets/var.h>
+#include <trajopt_ifopt/variable_sets/node.h>
 #include <trajopt_ifopt/utils/ifopt_utils.h>
 #include <tesseract/common/logging.h>
 
@@ -40,10 +41,14 @@ Var::Var(Eigen::Index index, std::string name, double value, Bounds bounds, Node
 Var::Var(Eigen::Index index,
          std::string identifier,
          std::vector<std::string> names,
-         const Eigen::VectorXd& values,
+         Eigen::VectorXd values,
          std::vector<Bounds> bounds,
          Node* parent)
-  : index_(index), identifier_(std::move(identifier)), names_(std::move(names)), values_(values), parent_(parent)
+  : index_(index)
+  , identifier_(std::move(identifier))
+  , names_(std::move(names))
+  , values_(std::move(values))
+  , parent_(parent)
 {
   if (static_cast<Eigen::Index>(names_.size()) != values_.size())
     throw std::runtime_error("Variable: '" + identifier_ + "' has mismatched sizes for names and values");
@@ -74,10 +79,15 @@ void Var::clampValuesToBounds()
 
   // Clamping returns in-bound values unchanged, so compare exactly: a difference means a value was clamped or is NaN.
   // A tolerance would misreport infinite values (inf - inf is NaN) and hide small clamps.
-  const bool changed = (clamped != values_);
+  if (clamped == values_)
+    return;
+
   values_ = std::move(clamped);
-  if (changed)
-    TESSERACT_LOG_WARN("The values are not within the provided bounds. Adjusting to be within the bounds.");
+
+  const std::string owner = (parent_ != nullptr) ? " of node '" + parent_->getName() + "'" : "";
+  TESSERACT_LOG_WARN("Variable '{}'{}: values are not within the provided bounds. Adjusting to be within the bounds.",
+                     identifier_,
+                     owner);
 }
 
 void Var::incrementIndex(Eigen::Index value) { index_ += value; }

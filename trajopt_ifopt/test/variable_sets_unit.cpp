@@ -26,6 +26,7 @@
 TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <ctime>
 #include <limits>
+#include <string>
 #include <gtest/gtest.h>
 TRAJOPT_IGNORE_WARNINGS_POP
 #include <trajopt_ifopt/variable_sets/nodes_variables.h>
@@ -46,7 +47,10 @@ public:
     : previous_level_(tesseract::common::getLogger()->level())
     , handler_id_(tesseract::common::addLogRecordHandler([this](const tesseract::common::LogRecord& record) {
       if (record.level == spdlog::level::warn)
+      {
         ++warning_count_;
+        last_warning_ = record.message;
+      }
     }))
   {
     tesseract::common::getLogger()->set_level(spdlog::level::warn);
@@ -62,10 +66,12 @@ public:
   }
 
   int warningCount() const { return warning_count_; }
+  const std::string& lastWarning() const { return last_warning_; }
 
 private:
   spdlog::level::level_enum previous_level_;
   int warning_count_{ 0 };
+  std::string last_warning_;
   tesseract::common::LogRecordHandlerId handler_id_;
 };
 }  // namespace
@@ -234,6 +240,20 @@ TEST(NodeUnit, SetVarBoundsReplacesBoundsAndClampsValues)
   node.setVarBounds("position", trajopt_ifopt::toBounds(held, held));
   EXPECT_EQ(var->value(), held);
   EXPECT_EQ(warnings.warningCount(), 1);
+}
+
+TEST(NodeUnit, SetVarBoundsOnScalarVarClampsAndNamesIt)
+{
+  trajopt_ifopt::Node node("n");
+  auto var = node.addVar("time", 2.0, trajopt_ifopt::Bounds(0, 5));
+  WarningCaptureGuard warnings;
+  node.setVarBounds("time", { trajopt_ifopt::Bounds(0, 1) });
+  EXPECT_DOUBLE_EQ(var->bounds()[0].getUpper(), 1.0);
+  EXPECT_DOUBLE_EQ(var->value()(0), 1.0);  // clamped
+  EXPECT_DOUBLE_EQ(node.getBounds()[0].getUpper(), 1.0);
+  ASSERT_EQ(warnings.warningCount(), 1);
+  EXPECT_NE(warnings.lastWarning().find("'time'"), std::string::npos);
+  EXPECT_NE(warnings.lastWarning().find("'n'"), std::string::npos);
 }
 
 TEST(NodeUnit, SetVarBoundsRejectsSizeMismatchAndUnknownName)
