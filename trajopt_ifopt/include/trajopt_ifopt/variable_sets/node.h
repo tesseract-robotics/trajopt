@@ -59,8 +59,10 @@ public:
   ~Node();
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
-  Node(Node&&) = default;
-  Node& operator=(Node&&) = default;
+  /** @brief Move a node; its variables report the moved-to node as their parent. */
+  Node(Node&& other) noexcept;
+  /** @brief Move-assign a node; its variables report the moved-to node as their parent. */
+  Node& operator=(Node&& other) noexcept;
 
   /**
    * @brief Get the name of this node.

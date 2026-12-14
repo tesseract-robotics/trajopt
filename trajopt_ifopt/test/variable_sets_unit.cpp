@@ -256,6 +256,24 @@ TEST(NodeUnit, SetVarBoundsOnScalarVarClampsAndNamesIt)
   EXPECT_NE(warnings.lastWarning().find("'n'"), std::string::npos);
 }
 
+TEST(NodeUnit, MovedNodeIsItsVariablesParent)
+{
+  trajopt_ifopt::Node source("n");
+  auto var = source.addVar("time", 2.0, trajopt_ifopt::Bounds(0, 5));
+
+  trajopt_ifopt::Node moved(std::move(source));
+  EXPECT_EQ(var->getParent(), &moved);
+
+  trajopt_ifopt::Node assigned("other");
+  assigned = std::move(moved);
+  EXPECT_EQ(var->getParent(), &assigned);
+
+  WarningCaptureGuard warnings;
+  assigned.setVarBounds("time", { trajopt_ifopt::Bounds(0, 1) });
+  ASSERT_EQ(warnings.warningCount(), 1);
+  EXPECT_NE(warnings.lastWarning().find("'n'"), std::string::npos);
+}
+
 TEST(NodeUnit, SetVarBoundsRejectsSizeMismatchAndUnknownName)
 {
   trajopt_ifopt::Node node("n");
