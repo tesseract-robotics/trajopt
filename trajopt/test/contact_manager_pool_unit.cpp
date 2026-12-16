@@ -1,9 +1,11 @@
 #include <trajopt_common/macros.h>
 TRAJOPT_IGNORE_WARNINGS_PUSH
+#include <future>
 #include <set>
+#include <thread>
 #include <unordered_set>
+#include <vector>
 #include <gtest/gtest.h>
-#include <omp.h>
 #include <tesseract/common/resource_locator.h>
 #include <tesseract/environment/environment.h>
 #include <tesseract/collision/discrete_contact_manager.h>
@@ -23,6 +25,8 @@ using namespace tesseract::common;
 static const double TEST_MARGIN = 0.2;
 // Margin buffer added on top of the margin for the check (m).
 static const double TEST_MARGIN_BUFFER = 0.05;
+// Threads calling get() at once: more than one, so threads contend for the pool.
+static const std::size_t NUM_THREADS = 8;
 
 class ContactManagerPoolTest : public testing::Test
 {
@@ -55,22 +59,25 @@ TEST_F(ContactManagerPoolTest, same_thread_same_manager)  // NOLINT
 template <typename PoolT>
 void checkOneManagerPerThread(const typename PoolT::Ptr& pool)
 {
-  // Twice the default team size: a planner may ask for more threads than omp_get_max_threads().
-  const int n_threads = 2 * omp_get_max_threads();
-  std::set<const void*> managers;
-  int team_size = 0;
-#pragma omp parallel num_threads(n_threads) shared(managers, team_size, pool)
+  // The gate opens once every thread exists: a thread that exits frees its id for the next one to start, which would
+  // then get the same manager.
+  std::promise<void> gate;
+  const std::shared_future<void> start = gate.get_future().share();
+  std::vector<const void*> managers(NUM_THREADS, nullptr);
+  std::vector<std::thread> threads;
+  for (std::size_t t = 0; t < NUM_THREADS; ++t)
   {
-    const void* m = &pool->get();
-#pragma omp critical
-    {
-      managers.insert(m);
-      team_size = omp_get_num_threads();
-    }
+    threads.emplace_back([&managers, &pool, start, t]() {
+      start.wait();
+      managers[t] = &pool->get();
+    });
   }
-  EXPECT_EQ(team_size, n_threads);
-  EXPECT_EQ(managers.size(), static_cast<std::size_t>(n_threads));
-  EXPECT_EQ(pool->numManagers(), static_cast<std::size_t>(n_threads) + 1);
+  gate.set_value();
+  for (auto& thread : threads)
+    thread.join();
+
+  EXPECT_EQ(std::set<const void*>(managers.begin(), managers.end()).size(), NUM_THREADS);
+  EXPECT_EQ(pool->numManagers(), NUM_THREADS + 1);
 }
 
 TEST_F(ContactManagerPoolTest, one_manager_per_thread_discrete)  // NOLINT

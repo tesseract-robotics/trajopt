@@ -34,7 +34,6 @@ add_gtest(${PROJECT_NAME}_cast_constraint_octomap_unit cast_constraint_octomap_u
 add_gtest(${PROJECT_NAME}_simple_collision_unit simple_collision_unit.cpp)
 add_gtest(${PROJECT_NAME}_cart_position_optimization_unit cart_position_optimization_unit.cpp)
 add_gtest(${PROJECT_NAME}_contact_manager_pool_unit contact_manager_pool_unit.cpp)
-target_link_libraries(${PROJECT_NAME}_contact_manager_pool_unit OpenMP::OpenMP_CXX)
 add_gtest(${PROJECT_NAME}_collision_evaluator_pool_unit collision_evaluator_pool_unit.cpp)
 target_link_libraries(${PROJECT_NAME}_collision_evaluator_pool_unit OpenMP::OpenMP_CXX)
 

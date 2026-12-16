@@ -1,6 +1,7 @@
 #include <trajopt_common/macros.h>
 TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <algorithm>
+#include <future>
 #include <iostream>
 #include <random>
 #include <set>
@@ -223,11 +224,16 @@ public:
     }
     EXPECT_GT(total_contacts, 0U) << "no contacts: the comparison is vacuous";
 
+    // The gate opens once every thread exists: a thread that exits frees its id for the next one to start, which would
+    // then get the same manager.
+    std::promise<void> gate;
+    const std::shared_future<void> start = gate.get_future().share();
     std::vector<int> mismatches(NUM_THREADS, 0);
     std::vector<std::thread> threads;
     for (std::size_t t = 0; t < NUM_THREADS; ++t)
     {
-      threads.emplace_back([&, t]() {
+      threads.emplace_back([&, start, t]() {
+        start.wait();
         for (std::size_t k = 0; k < states[t].size(); ++k)
         {
           ContactResultMap r;
@@ -237,6 +243,7 @@ public:
         }
       });
     }
+    gate.set_value();
     for (auto& thread : threads)
       thread.join();
 
