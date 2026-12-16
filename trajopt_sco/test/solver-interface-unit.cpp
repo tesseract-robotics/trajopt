@@ -34,8 +34,9 @@ TEST(SolverInterface, simplify2)  // NOLINT
 TEST(SolverInterface, ModelTypeNames)  // NOLINT
 {
   const std::vector<std::pair<ModelType::Value, std::string>> expected = {
-    { ModelType::GUROBI, "GUROBI" }, { ModelType::OSQP, "OSQP" }, { ModelType::QPOASES, "QPOASES" },
-    { ModelType::BPMPD, "BPMPD" },   { ModelType::PIQP, "PIQP" }, { ModelType::AUTO_SOLVER, "AUTO_SOLVER" }
+    { ModelType::GUROBI, "GUROBI" },           { ModelType::OSQP, "OSQP" },
+    { ModelType::QPOASES, "QPOASES" },         { ModelType::PIQP, "PIQP" },
+    { ModelType::AUTO_SOLVER, "AUTO_SOLVER" },
   };
   ASSERT_EQ(ModelType::MODEL_NAMES_.size(), expected.size());
   for (const auto& [value, name] : expected)
@@ -47,6 +48,8 @@ TEST(SolverInterface, ModelTypeNames)  // NOLINT
   }
 
   EXPECT_ANY_THROW(ModelType("UNKNOWN"));  // NOLINT
+  // BPMPD support was removed, so its name is no longer a valid solver
+  EXPECT_ANY_THROW(ModelType("BPMPD"));  // NOLINT
   std::stringstream ss;
   EXPECT_ANY_THROW(ss << ModelType(static_cast<int>(ModelType::MODEL_NAMES_.size())));  // NOLINT
 }
