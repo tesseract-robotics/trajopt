@@ -5,8 +5,7 @@ set(SCO_TEST_SOURCE unit.cpp modeling-unit.cpp solver-utils-unit.cpp)
 if(GUROBI_FOUND
    OR osqp_FOUND
    OR qpOASES_FOUND
-   OR piqp_FOUND
-   OR HAVE_BPMPD)
+   OR piqp_FOUND)
   list(
     APPEND
     SCO_TEST_SOURCE
@@ -36,9 +35,6 @@ target_compile_definitions(${PROJECT_NAME}-test PRIVATE ${TRAJOPT_COMPILE_DEFINI
 target_cxx_version(${PROJECT_NAME}-test PRIVATE VERSION ${TRAJOPT_CXX_VERSION})
 target_clang_tidy(${PROJECT_NAME}-test ENABLE ${TRAJOPT_ENABLE_CLANG_TIDY})
 add_gtest_discover_tests(${PROJECT_NAME}-test)
-if(HAVE_BPMPD)
-  add_dependencies(${PROJECT_NAME}-test bpmpd_caller)
-endif()
 
 add_dependencies(${PROJECT_NAME}-test ${PROJECT_NAME})
 add_dependencies(run_tests ${PROJECT_NAME}-test)

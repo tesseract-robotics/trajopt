@@ -70,50 +70,6 @@ set(SCO_SOURCE_FILES
     src/modeling_utils.cpp
     src/num_diff.cpp)
 
-if(NOT APPLE AND NOT WIN32)
-  execute_process(COMMAND uname -p OUTPUT_VARIABLE CMAKE_SYSTEM_NAME2)
-  if(NOT
-     CMAKE_SYSTEM_NAME2
-     MATCHES
-     "aarch64"
-     AND NOT
-         CMAKE_SYSTEM_NAME2
-         MATCHES
-         "armv7l"
-     AND NOT
-         CMAKE_SYSTEM_NAME2
-         MATCHES
-         "unknown")
-    set(HAVE_BPMPD TRUE)
-  endif()
-endif()
-
-if(HAVE_BPMPD)
-  add_executable(bpmpd_caller src/bpmpd_caller.cpp)
-
-  if(CMAKE_SIZEOF_VOID_P EQUAL 8) # 64 bits
-    set(BPMPD_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/3rdpartylib/bpmpd_linux64.a")
-  else()
-    set(BPMPD_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/3rdpartylib/bpmpd_linux32.a")
-  endif()
-
-  target_link_libraries(bpmpd_caller ${BPMPD_LIBRARY} -static)
-  target_compile_definitions(bpmpd_caller PUBLIC BPMPD_WORKING_DIR="${CMAKE_CURRENT_BINARY_DIR}")
-  target_cxx_version(bpmpd_caller PUBLIC VERSION ${TRAJOPT_CXX_VERSION})
-  target_include_directories(bpmpd_caller PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
-                                                 "$<INSTALL_INTERFACE:include>")
-  target_include_directories(bpmpd_caller SYSTEM
-                             PUBLIC $<TARGET_PROPERTY:trajopt::trajopt_common,INTERFACE_INCLUDE_DIRECTORIES>)
-
-  list(APPEND SCO_SOURCE_FILES src/bpmpd_interface.cpp)
-
-  install(
-    TARGETS bpmpd_caller
-    RUNTIME DESTINATION bin
-    LIBRARY DESTINATION lib
-    ARCHIVE DESTINATION lib)
-endif()
-
 if(GUROBI_FOUND)
   list(APPEND SCO_SOURCE_FILES src/gurobi_interface.cpp)
 endif(GUROBI_FOUND)
@@ -135,13 +91,6 @@ if(GUROBI_FOUND)
   target_link_libraries(${PROJECT_NAME} PRIVATE ${GUROBI_LIBRARIES})
   target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE ${GUROBI_INCLUDE_DIRS})
   target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_GUROBI=ON)
-endif()
-if(HAVE_BPMPD)
-  install(FILES src/bpmpd.par DESTINATION bin)
-
-  target_link_libraries(${PROJECT_NAME} PRIVATE ${BPMPD_LIBRARY})
-  target_compile_definitions(${PROJECT_NAME} PRIVATE BPMPD_CALLER="${CMAKE_INSTALL_PREFIX}/bin/bpmpd_caller"
-                                                     HAVE_BPMPD=ON)
 endif()
 if(osqp_FOUND)
   target_link_libraries(${PROJECT_NAME} PUBLIC osqp::osqp)
@@ -191,14 +140,6 @@ install(FILES cmake/FindGUROBI.cmake cmake/FindqpOASES.cmake DESTINATION lib/cma
 if(TRAJOPT_ENABLE_TESTING)
   enable_testing()
   add_run_tests_target(ENABLE ${TRAJOPT_ENABLE_RUN_TESTING})
-
-  # if (HAVE_BPMPD) # BPMPD Expects the caller to be in the install location so for # testing it must manually be copied
-  # so tests will run. add_custom_target(test_depend ALL COMMAND ${CMAKE_COMMAND} -E copy_if_different
-  # ${CMAKE_CURRENT_SOURCE_DIR}/src/bpmpd.par ${CMAKE_INSTALL_PREFIX}/bin/bpmpd.par COMMAND ${CMAKE_COMMAND} -E
-  # copy_if_different ${CMAKE_CURRENT_BINARY_DIR}/bpmpd_caller ${CMAKE_INSTALL_PREFIX}/bin/bpmpd_caller)
-  # add_dependencies(test_depend ${PROJECT_NAME})
-
-  # add_dependencies(run_tests test_depend) endif()
 
   add_subdirectory(test)
 endif()
