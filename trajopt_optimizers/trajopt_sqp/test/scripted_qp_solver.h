@@ -50,9 +50,18 @@ public:
   /** @brief Applied to every solve after the script is exhausted */
   ScriptedSolve every_solve;
   int solves{ 0 };
+  int inits{ 0 };
+  /** @brief Updates whose data does not have the size the last init() set, counted before they are forwarded */
+  int mismatched_updates{ 0 };
 
-  bool init(Eigen::Index num_vars, Eigen::Index num_cnts) override { return inner_->init(num_vars, num_cnts); }
+  bool init(Eigen::Index num_vars, Eigen::Index num_cnts) override
+  {
+    ++inits;
+    return inner_->init(num_vars, num_cnts);
+  }
   bool clear() override { return inner_->clear(); }
+  Eigen::Index getNumVars() const override { return inner_->getNumVars(); }
+  Eigen::Index getNumConstraints() const override { return inner_->getNumConstraints(); }
   bool solve() override
   {
     ++solves;
@@ -68,27 +77,33 @@ public:
   Eigen::VectorXd getSolution() override { return inner_->getSolution(); }
   bool updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian) override
   {
+    countMismatch(hessian.rows() != getNumVars() || hessian.cols() != getNumVars());
     return inner_->updateHessianMatrix(hessian);
   }
   bool updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gradient) override
   {
+    countMismatch(gradient.size() != getNumVars());
     return inner_->updateGradient(gradient);
   }
   bool updateLowerBound(const Eigen::Ref<const Eigen::VectorXd>& lower) override
   {
+    countMismatch(lower.size() != getNumConstraints());
     return inner_->updateLowerBound(lower);
   }
   bool updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& upper) override
   {
+    countMismatch(upper.size() != getNumConstraints());
     return inner_->updateUpperBound(upper);
   }
   bool updateBounds(const Eigen::Ref<const Eigen::VectorXd>& lower,
                     const Eigen::Ref<const Eigen::VectorXd>& upper) override
   {
+    countMismatch(lower.size() != getNumConstraints() || upper.size() != getNumConstraints());
     return inner_->updateBounds(lower, upper);
   }
   bool updateLinearConstraintsMatrix(const trajopt_ifopt::Jacobian& matrix) override
   {
+    countMismatch(matrix.rows() != getNumConstraints() || matrix.cols() != getNumVars());
     return inner_->updateLinearConstraintsMatrix(matrix);
   }
   bool setWarmStart(const QPProblem& qp_problem) override { return inner_->setWarmStart(qp_problem); }
@@ -96,6 +111,12 @@ public:
 
 private:
   std::shared_ptr<QPSolver> inner_;
+
+  void countMismatch(bool mismatched)
+  {
+    if (mismatched)
+      ++mismatched_updates;
+  }
 };
 }  // namespace trajopt_sqp::test
 

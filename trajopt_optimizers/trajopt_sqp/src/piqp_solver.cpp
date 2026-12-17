@@ -127,8 +127,7 @@ bool PIQPSolver::solve()
     (lower == upper ? eq_rows : ineq_rows).push_back(r);
   }
 
-  // PIQP does not detect crossed variable bounds and runs to its iteration limit; bound rows with disjoint ranges on
-  // one variable make the QP infeasible
+  // Bound rows with disjoint ranges on one variable make the QP infeasible, so fail without calling PIQP
   if ((x_lower.array() > x_upper.array()).any())
   {
     TESSERACT_LOG_DEBUG("PIQP not called: bound rows on one variable have disjoint ranges");
@@ -145,8 +144,10 @@ bool PIQPSolver::solve()
   solver_.settings().verbose = settings.verbose || verbosity > 0;
 
   // PIQP's update leaves the data unscaled when a vector has another size than at setup, which equal row lists and an
-  // unchanged variable count rule out
-  reused_setup_ = !setup_needed_ && eq_rows == eq_rows_ && ineq_rows == ineq_rows_;
+  // unchanged variable count rule out. Equal row lists also keep update() from enabling a row that was unbounded on
+  // both sides, which PIQP 0.8 rejects without G. PIQP reads enable_derivatives only at setup.
+  reused_setup_ = !setup_needed_ && eq_rows == eq_rows_ && ineq_rows == ineq_rows_ &&
+                  settings.enable_derivatives == setup_enable_derivatives_;
   if (reused_setup_)
   {
     solver_.update(piqp::nullopt,
@@ -164,6 +165,7 @@ bool PIQPSolver::solve()
     const SparseMatrix eq_matrix = selectRows(constraint_matrix_, eq_rows);
     const SparseMatrix ineq_matrix = selectRows(constraint_matrix_, ineq_rows);
     solver_.setup(hessian_, gradient_, eq_matrix, eq_values, ineq_matrix, ineq_lower, ineq_upper, x_lower, x_upper);
+    setup_enable_derivatives_ = settings.enable_derivatives;
     eq_rows_ = std::move(eq_rows);
     ineq_rows_ = std::move(ineq_rows);
   }
@@ -194,6 +196,9 @@ Eigen::VectorXd PIQPSolver::getSolution() { return solver_.result().x; }
 
 bool PIQPSolver::updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian)
 {
+  QPSizeMismatchError::check(QPInput::kHessianRows, num_vars_, hessian.rows());
+  QPSizeMismatchError::check(QPInput::kHessianCols, num_vars_, hessian.cols());
+
   // PIQP minimizes 0.5 * x' * P * x, so P is twice the QP Hessian; it reads only the upper triangle
   hessian_ = hessian.triangularView<Eigen::Upper>();
   hessian_ *= 2.0;
@@ -203,6 +208,7 @@ bool PIQPSolver::updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian)
 
 bool PIQPSolver::updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gradient)
 {
+  QPSizeMismatchError::check(QPInput::kGradient, num_vars_, gradient.size());
   gradient_ = gradient;
   setup_needed_ = true;
   return true;
@@ -210,12 +216,14 @@ bool PIQPSolver::updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gradien
 
 bool PIQPSolver::updateLowerBound(const Eigen::Ref<const Eigen::VectorXd>& lowerBound)
 {
+  QPSizeMismatchError::check(QPInput::kLowerBound, num_cnts_, lowerBound.size());
   bounds_lower_ = lowerBound.cwiseMax(-PIQP_INF);
   return true;
 }
 
 bool PIQPSolver::updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& upperBound)
 {
+  QPSizeMismatchError::check(QPInput::kUpperBound, num_cnts_, upperBound.size());
   bounds_upper_ = upperBound.cwiseMin(PIQP_INF);
   return true;
 }
@@ -223,13 +231,16 @@ bool PIQPSolver::updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& upper
 bool PIQPSolver::updateBounds(const Eigen::Ref<const Eigen::VectorXd>& lowerBound,
                               const Eigen::Ref<const Eigen::VectorXd>& upperBound)
 {
+  // Check both before either is stored, so a rejected update leaves both bounds as they were
+  QPSizeMismatchError::check(QPInput::kLowerBound, num_cnts_, lowerBound.size());
+  QPSizeMismatchError::check(QPInput::kUpperBound, num_cnts_, upperBound.size());
   return updateLowerBound(lowerBound) && updateUpperBound(upperBound);
 }
 
 bool PIQPSolver::updateLinearConstraintsMatrix(const trajopt_ifopt::Jacobian& linearConstraintsMatrix)
 {
-  assert(num_cnts_ == linearConstraintsMatrix.rows());
-  assert(num_vars_ == linearConstraintsMatrix.cols());
+  QPSizeMismatchError::check(QPInput::kConstraintMatrixRows, num_cnts_, linearConstraintsMatrix.rows());
+  QPSizeMismatchError::check(QPInput::kConstraintMatrixCols, num_vars_, linearConstraintsMatrix.cols());
 
   constraint_matrix_ = linearConstraintsMatrix;
   setup_needed_ = true;

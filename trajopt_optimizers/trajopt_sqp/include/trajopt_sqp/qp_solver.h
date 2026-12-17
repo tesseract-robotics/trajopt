@@ -28,6 +28,7 @@
 
 #include <memory>
 #include <trajopt_ifopt/core/eigen_types.h>
+#include <trajopt_sqp/qp_size_mismatch_error.h>
 
 namespace trajopt_sqp
 {
@@ -92,6 +93,18 @@ public:
   virtual bool clear() = 0;
 
   /**
+   * @brief The number of variables init() was last called with
+   * @return Zero before init() and after clear()
+   */
+  virtual Eigen::Index getNumVars() const = 0;
+
+  /**
+   * @brief The number of constraints init() was last called with
+   * @return Zero before init() and after clear()
+   */
+  virtual Eigen::Index getNumConstraints() const = 0;
+
+  /**
    * @brief Solves the QP
    * @return true if successful
    */
@@ -105,45 +118,51 @@ public:
 
   /**
    * @brief Updates the cost hessian
-   * @param hessian The QP hessian. Should be n_vars x n_vars
+   * @param hessian The QP hessian. Must be n_vars x n_vars
    * @return true if successful
+   * @throws QPSizeMismatchError if the hessian is not getNumVars() x getNumVars(), leaving the solver unchanged
    */
   virtual bool updateHessianMatrix(const trajopt_ifopt::Jacobian& hessian) = 0;
 
   /**
    * @brief Updates the cost gradient
-   * @param gradient The QP gradient. Should be n_vars x 1
+   * @param gradient The QP gradient. Must be n_vars x 1
    * @return true if successful
+   * @throws QPSizeMismatchError if the gradient size is not getNumVars(), leaving the solver unchanged
    */
   virtual bool updateGradient(const Eigen::Ref<const Eigen::VectorXd>& gradient) = 0;
 
   /**
    * @brief Updates the constraint lower bound
-   * @param lowerBound The constrait bound. Should be n_constraints x 1
+   * @param lowerBound The constrait bound. Must be n_constraints x 1
    * @return true if succesful
+   * @throws QPSizeMismatchError if the bound size is not getNumConstraints(), leaving the solver unchanged
    */
   virtual bool updateLowerBound(const Eigen::Ref<const Eigen::VectorXd>& lowerBound) = 0;
 
   /**
    * @brief Updates the constraint upper bound
-   * @param upperBound The constraint bound. Should be n_constraints x 1
+   * @param upperBound The constraint bound. Must be n_constraints x 1
    * @return true if successful
+   * @throws QPSizeMismatchError if the bound size is not getNumConstraints(), leaving the solver unchanged
    */
   virtual bool updateUpperBound(const Eigen::Ref<const Eigen::VectorXd>& upperBound) = 0;
 
   /**
    * @brief Updates both constraint bounds
-   * @param lowerBound The lower constraint bound. Should be n_constraints x 1
-   * @param upperBound The upper constraint bound. Should be n_constraints x 1
+   * @param lowerBound The lower constraint bound. Must be n_constraints x 1
+   * @param upperBound The upper constraint bound. Must be n_constraints x 1
    * @return true if successful
+   * @throws QPSizeMismatchError if either bound size is not getNumConstraints(), leaving both bounds unchanged
    */
   virtual bool updateBounds(const Eigen::Ref<const Eigen::VectorXd>& lowerBound,
                             const Eigen::Ref<const Eigen::VectorXd>& upperBound) = 0;
 
   /**
    * @brief Updates the linear constraint matrix
-   * @param linearConstraintsMatrix Input constraint matrix
+   * @param linearConstraintsMatrix Input constraint matrix. Must be n_constraints x n_vars
    * @return true if successful
+   * @throws QPSizeMismatchError if the matrix is not getNumConstraints() x getNumVars(), leaving the solver unchanged
    */
   virtual bool updateLinearConstraintsMatrix(const trajopt_ifopt::Jacobian& linearConstraintsMatrix) = 0;
 

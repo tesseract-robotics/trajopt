@@ -31,6 +31,8 @@ TRAJOPT_IGNORE_WARNINGS_POP
 #include <trajopt_ifopt/core/eigen_types.h>
 #include <trajopt_sqp/piqp_solver.h>
 
+#include "qp_solver_size_tests.h"
+
 using trajopt_sqp::PIQPSolver;
 using trajopt_sqp::QPSolverStatus;
 
@@ -400,3 +402,69 @@ TEST(PIQPSolverUnit, SolveAfterRejectedSettingsSetsUpAgain)  // NOLINT
   EXPECT_FALSE(solver.reusedSetup());
   EXPECT_TRUE(solver.getSolution().isApprox(Eigen::Vector2d(1.0, 1.0), kTol));
 }
+
+TEST(PIQPSolverUnit, EnablingDerivativesSetsUpAgain)  // NOLINT
+{
+  PIQPSolver solver;
+  ASSERT_TRUE(solveSumBoundedQP(solver));
+  EXPECT_EQ(solver.inequalityRows(), std::vector<Eigen::Index>{ 0 });
+  EXPECT_TRUE(solver.equalityRows().empty());
+
+  // A bounds-only change would keep the setup, but PIQP reads enable_derivatives only at setup
+  solver.settings.enable_derivatives = true;
+  solver.updateBounds(Eigen::Matrix<double, 1, 1>(-kInf), Eigen::Matrix<double, 1, 1>(1.0));
+  ASSERT_TRUE(solver.solve());
+  EXPECT_FALSE(solver.reusedSetup());
+
+  // x0 + x1 <= u is active at (u / 2, u / 2): raising u by one moves the solution by (0.5, 0.5)
+  const Eigen::Matrix<double, 1, 1> dh_u(1.0);
+  ASSERT_EQ(solver.solver().jvp(piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                Eigen::Ref<const Eigen::VectorXd>(dh_u)),
+            piqp::Status::PIQP_SOLVED);
+  EXPECT_TRUE(solver.solver().jvp_result().x.isApprox(Eigen::Vector2d(0.5, 0.5), kTol));
+
+  // With the setting unchanged, a bounds-only change keeps the setup and the derivatives
+  solver.updateBounds(Eigen::Matrix<double, 1, 1>(-kInf), Eigen::Matrix<double, 1, 1>(0.5));
+  ASSERT_TRUE(solver.solve());
+  EXPECT_TRUE(solver.reusedSetup());
+  EXPECT_TRUE(solver.getSolution().isApprox(Eigen::Vector2d(0.25, 0.25), kTol));
+  ASSERT_EQ(solver.solver().jvp(piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                piqp::nullopt,
+                                Eigen::Ref<const Eigen::VectorXd>(dh_u)),
+            piqp::Status::PIQP_SOLVED);
+  EXPECT_TRUE(solver.solver().jvp_result().x.isApprox(Eigen::Vector2d(0.5, 0.5), kTol));
+}
+
+TEST(PIQPSolverUnit, SizesAreThoseOfInit)  // NOLINT
+{
+  PIQPSolver solver;
+  EXPECT_EQ(solver.getNumVars(), 0);
+  EXPECT_EQ(solver.getNumConstraints(), 0);
+
+  ASSERT_TRUE(solver.init(3, 5));
+  EXPECT_EQ(solver.getNumVars(), 3);
+  EXPECT_EQ(solver.getNumConstraints(), 5);
+
+  // A solve leaves the sizes as its own init() set them
+  ASSERT_TRUE(solveSumBoundedQP(solver));
+  EXPECT_EQ(solver.getNumVars(), 2);
+  EXPECT_EQ(solver.getNumConstraints(), 1);
+
+  ASSERT_TRUE(solver.clear());
+  EXPECT_EQ(solver.getNumVars(), 0);
+  EXPECT_EQ(solver.getNumConstraints(), 0);
+}
+
+namespace trajopt_sqp::test
+{
+INSTANTIATE_TYPED_TEST_SUITE_P(PIQPSolverUnit, QPSolverSizeTest, PIQPSolver);  // NOLINT
+}  // namespace trajopt_sqp::test
