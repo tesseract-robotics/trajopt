@@ -64,6 +64,9 @@ public:
    * If it is not voliating the constraint then return the max negative number.
    * If no contacts are found return the negative of the collision margin buffer. This is why
    * it is important to not set the collision margin buffer to zero.
+   * Each row is the log-sum-exp smooth max of its contact set's errors (see getSmoothMaxError), with the evaluator's
+   * smooth max temperature t: it lies between the largest error and the largest error plus t * log(n) for n contacts,
+   * so it never reports less than the worst contact, and getJacobian is its exact derivative.
    * @return The constraint values not the violations
    */
   Eigen::VectorXd getValues() const override;

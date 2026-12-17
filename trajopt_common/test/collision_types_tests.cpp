@@ -258,6 +258,74 @@ TEST(RemoveInvalidContactResults, MixedCastTypesAtFixedEnd)  // NOLINT
   expectRemovedBeyondMargin(var0_fixed, var1_fixed);
 }
 
+namespace
+{
+/** @brief The config that test/data/trajopt_collision_config_v0.* hold, written before smooth_max_temperature existed
+ */
+trajopt_common::TrajOptCollisionConfig makeArchivedConfigV0()
+{
+  trajopt_common::TrajOptCollisionConfig c(0.025, 2.0);
+  c.collision_check_config.type = tesseract::collision::CollisionEvaluatorType::LVS_CONTINUOUS;
+  c.collision_check_config.longest_valid_segment_length = 0.04;
+  c.collision_coeff_data.setCollisionCoeff("link_a", "link_b", 0.0);
+  c.collision_margin_buffer = 0.03;
+  c.max_num_cnt = 4;
+  return c;
+}
+}  // namespace
+
+TEST(TrajOptCollisionConfigUnit, LoadsTextArchivesWithoutSmoothMaxTemperature)  // NOLINT
+{
+  using tesseract::common::Serialization;
+  const std::string dir = std::string(TRAJOPT_COMMON_TEST_DATA_DIR) + "/";
+  const trajopt_common::TrajOptCollisionConfig expected = makeArchivedConfigV0();
+
+  const auto from_xml = Serialization::fromArchiveFileXML<trajopt_common::TrajOptCollisionConfig>(dir + "trajopt_"
+                                                                                                        "collision_"
+                                                                                                        "config_v0.xml",
+                                                                                                  "TrajOptCollisionConf"
+                                                                                                  "ig");
+  EXPECT_FALSE(from_xml.smooth_max_temperature.has_value());
+  EXPECT_TRUE(from_xml == expected);
+
+  const auto from_json = Serialization::fromArchiveFileJSON<trajopt_common::TrajOptCollisionConfig>(dir + "trajopt_"
+                                                                                                          "collision_"
+                                                                                                          "config_v0."
+                                                                                                          "json",
+                                                                                                    "TrajOptCollisionCo"
+                                                                                                    "nfig");
+  EXPECT_FALSE(from_json.smooth_max_temperature.has_value());
+  EXPECT_TRUE(from_json == expected);
+}
+
+TEST(TrajOptCollisionConfigUnit, SerializesSmoothMaxTemperature)  // NOLINT
+{
+  trajopt_common::TrajOptCollisionConfig config = makeArchivedConfigV0();
+  tesseract::common::testSerialization<trajopt_common::TrajOptCollisionConfig>(config, "TrajOptCollisionConfigUnset");
+
+  config.smooth_max_temperature = 0.002;
+  tesseract::common::testSerialization<trajopt_common::TrajOptCollisionConfig>(config, "TrajOptCollisionConfigSet");
+
+  // Set and unset temperatures do not compare equal, so the round trips above checked the field
+  EXPECT_FALSE(config == makeArchivedConfigV0());
+}
+
+TEST(TrajOptCollisionConfigUnit, SmoothMaxTemperatureResolution)  // NOLINT
+{
+  trajopt_common::TrajOptCollisionConfig config = makeArchivedConfigV0();
+  EXPECT_EQ(config.getSmoothMaxTemperature(), config.collision_check_config.longest_valid_segment_length);
+
+  config.smooth_max_temperature = 0.002;
+  EXPECT_EQ(config.getSmoothMaxTemperature(), 0.002);
+
+  config.smooth_max_temperature = 0.0;
+  EXPECT_THROW(config.getSmoothMaxTemperature(), std::runtime_error);  // NOLINT
+
+  config.smooth_max_temperature.reset();
+  config.collision_check_config.longest_valid_segment_length = -1.0;
+  EXPECT_THROW(config.getSmoothMaxTemperature(), std::runtime_error);  // NOLINT
+}
+
 int main(int argc, char** argv)
 {
   testing::InitGoogleTest(&argc, argv);

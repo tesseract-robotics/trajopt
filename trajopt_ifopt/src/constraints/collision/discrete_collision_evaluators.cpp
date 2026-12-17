@@ -34,12 +34,20 @@ TRAJOPT_IGNORE_WARNINGS_POP
 
 namespace trajopt_ifopt
 {
+DiscreteCollisionEvaluator::DiscreteCollisionEvaluator(const trajopt_common::TrajOptCollisionConfig& collision_config)
+  : smooth_max_temperature_(collision_config.getSmoothMaxTemperature())
+{
+}
+
+double DiscreteCollisionEvaluator::getSmoothMaxTemperature() const { return smooth_max_temperature_; }
+
 SingleTimestepCollisionEvaluator::SingleTimestepCollisionEvaluator(
     std::shared_ptr<const tesseract::kinematics::JointGroup> manip,
     std::shared_ptr<const tesseract::environment::Environment> env,
     const trajopt_common::TrajOptCollisionConfig& collision_config,
     bool dynamic_environment)
-  : manip_(std::move(manip))
+  : DiscreteCollisionEvaluator(collision_config)
+  , manip_(std::move(manip))
   , env_(std::move(env))
   , collision_check_config_(collision_config.collision_check_config)
   , dynamic_environment_(dynamic_environment)

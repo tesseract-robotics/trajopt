@@ -37,12 +37,21 @@ namespace trajopt_ifopt
 thread_local tesseract::common::LinkIdTransformMap ContinuousCollisionEvaluator::transforms_cache0;  // NOLINT
 thread_local tesseract::common::LinkIdTransformMap ContinuousCollisionEvaluator::transforms_cache1;  // NOLINT
 
+ContinuousCollisionEvaluator::ContinuousCollisionEvaluator(
+    const trajopt_common::TrajOptCollisionConfig& collision_config)
+  : smooth_max_temperature_(collision_config.getSmoothMaxTemperature())
+{
+}
+
+double ContinuousCollisionEvaluator::getSmoothMaxTemperature() const { return smooth_max_temperature_; }
+
 LVSContinuousCollisionEvaluator::LVSContinuousCollisionEvaluator(
     std::shared_ptr<const tesseract::kinematics::JointGroup> manip,
     std::shared_ptr<const tesseract::environment::Environment> env,
     const trajopt_common::TrajOptCollisionConfig& collision_config,
     bool dynamic_environment)
-  : manip_(std::move(manip))
+  : ContinuousCollisionEvaluator(collision_config)
+  , manip_(std::move(manip))
   , env_(std::move(env))
   , collision_check_config_(collision_config.collision_check_config)
   , dynamic_environment_(dynamic_environment)
@@ -251,7 +260,8 @@ LVSDiscreteCollisionEvaluator::LVSDiscreteCollisionEvaluator(
     std::shared_ptr<const tesseract::environment::Environment> env,
     const trajopt_common::TrajOptCollisionConfig& collision_config,
     bool dynamic_environment)
-  : manip_(std::move(manip))
+  : ContinuousCollisionEvaluator(collision_config)
+  , manip_(std::move(manip))
   , env_(std::move(env))
   , collision_check_config_(collision_config.collision_check_config)
   , dynamic_environment_(dynamic_environment)

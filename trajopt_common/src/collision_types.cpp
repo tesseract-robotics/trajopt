@@ -26,6 +26,7 @@
 #include <cassert>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace trajopt_common
 {
@@ -121,6 +122,15 @@ TrajOptCollisionConfig::TrajOptCollisionConfig(double margin,
 {
 }
 
+double TrajOptCollisionConfig::getSmoothMaxTemperature() const
+{
+  const double temperature = smooth_max_temperature.value_or(collision_check_config.longest_valid_segment_length);
+  if (!(temperature > 0))
+    throw std::runtime_error("TrajOptCollisionConfig, smooth_max_temperature must be positive, got " +
+                             std::to_string(temperature));
+  return temperature;
+}
+
 bool TrajOptCollisionConfig::operator==(const TrajOptCollisionConfig& rhs) const
 {
   static auto max_diff = static_cast<double>(std::numeric_limits<float>::epsilon());
@@ -132,6 +142,10 @@ bool TrajOptCollisionConfig::operator==(const TrajOptCollisionConfig& rhs) const
   equal &= (collision_coeff_data == rhs.collision_coeff_data);
   equal &= tesseract::common::almostEqualRelativeAndAbs(collision_margin_buffer, rhs.collision_margin_buffer, max_diff);
   equal &= (max_num_cnt == rhs.max_num_cnt);
+  equal &= (smooth_max_temperature.has_value() == rhs.smooth_max_temperature.has_value());
+  if (smooth_max_temperature.has_value() && rhs.smooth_max_temperature.has_value())
+    equal &= tesseract::common::almostEqualRelativeAndAbs(
+        smooth_max_temperature.value(), rhs.smooth_max_temperature.value(), max_diff);
   return equal;
 }
 

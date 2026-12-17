@@ -80,6 +80,14 @@ public:
   virtual double getCollisionMarginBuffer() const = 0;
 
   /**
+   * @brief Get the temperature (m) of the smooth max that aggregates a constraint row's contact errors
+   * @details The one of the config passed to the constructor, or of a default TrajOptCollisionConfig for an evaluator
+   * constructed without one.
+   * @see trajopt_common::TrajOptCollisionConfig::getSmoothMaxTemperature
+   */
+  double getSmoothMaxTemperature() const;
+
+  /**
    * @brief Get the collision margin information.
    * @return Collision margin information
    */
@@ -96,6 +104,16 @@ public:
    * @return The joint group
    */
   virtual const tesseract::kinematics::JointGroup& getJointGroup() const = 0;
+
+protected:
+  /**
+   * @brief Takes the smooth max temperature from the collision config
+   * @throws std::runtime_error if it is not positive
+   */
+  explicit DiscreteCollisionEvaluator(const trajopt_common::TrajOptCollisionConfig& collision_config);
+
+private:
+  double smooth_max_temperature_{ trajopt_common::TrajOptCollisionConfig().getSmoothMaxTemperature() };
 };
 
 /**
