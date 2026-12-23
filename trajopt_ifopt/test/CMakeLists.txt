@@ -37,6 +37,7 @@ add_gtest(${PROJECT_NAME}_continuous_collision_numerical_constraint_unit
           continuous_collision_numerical_constraint_unit.cpp)
 add_gtest(${PROJECT_NAME}_cost_wrappers_unit cost_wrappers_unit.cpp)
 add_gtest(${PROJECT_NAME}_discrete_collision_gradient_unit discrete_collision_gradient_unit.cpp)
+add_gtest(${PROJECT_NAME}_discrete_collision_max_num_cnt_unit discrete_collision_max_num_cnt_unit.cpp)
 add_gtest(${PROJECT_NAME}_inverse_kinematics_constraint_unit inverse_kinematics_constraint_unit.cpp)
 add_gtest(${PROJECT_NAME}_joint_terms_unit joint_terms_unit.cpp)
 
