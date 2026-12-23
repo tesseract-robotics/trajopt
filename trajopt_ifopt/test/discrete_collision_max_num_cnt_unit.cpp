@@ -6,6 +6,7 @@ TRAJOPT_IGNORE_WARNINGS_PUSH
 #include <array>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -66,23 +67,23 @@ const std::string SRDF = R"(<robot name="plate_and_pegs">
 /** @brief A plate on a prismatic x joint; at x = 0 each fixed peg reaches its depth into it */
 std::string createURDF(const std::string& plate, const std::array<double, NUM_PEGS>& depths)
 {
-  std::string urdf = R"(<robot name="plate_and_pegs" xmlns:tesseract="http://ros.org/wiki/tesseract")"
-                     R"( tesseract:make_convex="false"><link name="world"/>)";
+  std::ostringstream urdf;
+  urdf << R"(<robot name="plate_and_pegs" xmlns:tesseract="http://ros.org/wiki/tesseract")"
+       << R"( tesseract:make_convex="false"><link name="world"/>)";
   for (std::size_t i = 0; i < NUM_PEGS; ++i)
   {
-    const std::string id = std::to_string(i);
     const double x = ((PLATE_THICKNESS + PEG_LENGTH) / 2.0) - depths.at(i);
     const double y = PEG_PITCH * (static_cast<double>(i) - (static_cast<double>(NUM_PEGS - 1) / 2.0));
-    urdf += R"(<link name="peg_)" + id + R"("><collision><geometry><box size=")" + std::to_string(PEG_LENGTH) +
-            R"( 0.05 0.05"/></geometry></collision></link>)" + R"(<joint name="fix_)" + id +
-            R"(" type="fixed"><parent link="world"/><child link="peg_)" + id + R"("/><origin xyz=")" +
-            std::to_string(x) + " " + std::to_string(y) + R"( 0"/></joint>)";
+    urdf << R"(<link name="peg_)" << i << R"("><collision><geometry><box size=")" << PEG_LENGTH
+         << R"( 0.05 0.05"/></geometry></collision></link>)"
+         << R"(<joint name="fix_)" << i << R"(" type="fixed"><parent link="world"/><child link="peg_)" << i
+         << R"("/><origin xyz=")" << x << " " << y << R"( 0"/></joint>)";
   }
-  urdf += R"(<link name=")" + plate + R"("><collision><geometry><box size=")" + std::to_string(PLATE_THICKNESS) +
-          R"( 1.0 0.3"/></geometry></collision></link>)" +
-          R"(<joint name="x" type="prismatic"><parent link="world"/><child link=")" + plate +
-          R"("/><axis xyz="1 0 0"/><limit effort="1" lower="-1" upper="1" velocity="1"/></joint></robot>)";
-  return urdf;
+  urdf << R"(<link name=")" << plate << R"("><collision><geometry><box size=")" << PLATE_THICKNESS
+       << R"( 1.0 0.3"/></geometry></collision></link>)"
+       << R"(<joint name="x" type="prismatic"><parent link="world"/><child link=")" << plate
+       << R"("/><axis xyz="1 0 0"/><limit effort="1" lower="-1" upper="1" velocity="1"/></joint></robot>)";
+  return urdf.str();
 }
 
 /** @brief The values of a DiscreteCollisionConstraint with max_num_cnt rows, with the plate at x = 0 */
@@ -130,7 +131,7 @@ TEST_P(DiscreteCollisionMaxNumCntUnit, RowsHoldTheWorstPairs)  // NOLINT
   for (const auto& plate : PLATE_NAMES)
   {
     std::array<double, NUM_PEGS> depths = PEG_DEPTHS;
-    do
+    for (bool more = true; more; more = std::next_permutation(depths.begin(), depths.end()))
     {
       const std::string urdf = createURDF(plate, depths);
       for (int max_num_cnt = 1; max_num_cnt < static_cast<int>(NUM_PEGS); ++max_num_cnt)
@@ -144,7 +145,7 @@ TEST_P(DiscreteCollisionMaxNumCntUnit, RowsHoldTheWorstPairs)  // NOLINT
               << " " << depths[3] << ", max_num_cnt " << max_num_cnt << ", row " << row;
         }
       }
-    } while (std::next_permutation(depths.begin(), depths.end()));
+    }
   }
 }
 
