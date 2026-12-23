@@ -75,9 +75,9 @@ std::string createURDF(const std::string& plate, const std::array<double, NUM_PE
     const double x = ((PLATE_THICKNESS + PEG_LENGTH) / 2.0) - depths.at(i);
     const double y = PEG_PITCH * (static_cast<double>(i) - (static_cast<double>(NUM_PEGS - 1) / 2.0));
     urdf << R"(<link name="peg_)" << i << R"("><collision><geometry><box size=")" << PEG_LENGTH
-         << R"( 0.05 0.05"/></geometry></collision></link>)"
-         << R"(<joint name="fix_)" << i << R"(" type="fixed"><parent link="world"/><child link="peg_)" << i
-         << R"("/><origin xyz=")" << x << " " << y << R"( 0"/></joint>)";
+         << R"( 0.05 0.05"/></geometry></collision></link>)" << R"(<joint name="fix_)" << i
+         << R"(" type="fixed"><parent link="world"/><child link="peg_)" << i << R"("/><origin xyz=")" << x << " " << y
+         << R"( 0"/></joint>)";
   }
   urdf << R"(<link name=")" << plate << R"("><collision><geometry><box size=")" << PLATE_THICKNESS
        << R"( 1.0 0.3"/></geometry></collision></link>)"
