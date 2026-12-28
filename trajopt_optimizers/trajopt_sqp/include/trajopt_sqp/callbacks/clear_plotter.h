@@ -37,6 +37,7 @@ namespace trajopt_sqp
 /**
  * @brief Clears the plotter passed in. Add this callback before plotting callbacks to clear the plotter before plotting
  * new results
+ * @details Acts only on a new iterate (SQPResults::isNewIterate()): the initial point or an accepted trial
  */
 class ClearPlotterCallback : public SQPCallback
 {

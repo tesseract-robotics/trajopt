@@ -58,12 +58,14 @@ public:
 
   /**
    * @brief Evaluates the cost of the convexified function (ie using the stored gradient and hessian) at var_vals
+   * @details Depends only on var_vals and the last convexify(), not on the current variables.
    * @param var_vals Point at which the convex cost is calculated. Should be size num_qp_vars
    */
   virtual double evaluateTotalConvexCost(const Eigen::Ref<const Eigen::VectorXd>& var_vals) const = 0;
 
   /**
    * @brief Evaluated the cost of the convexified function (ie using the stored gradient and hessian) at var_vals
+   * @details Depends only on var_vals and the last convexify(), not on the current variables.
    * @note This will be relatively computationally expensive, as we will have to loop through all the cost components in
    * the problem and calculate their values manually.
    * @param var_vals Point at which the convex cost is calculated, size num_qp_vars. Only its NLP-variable block
@@ -88,7 +90,8 @@ public:
   /**
    * @brief Evaluate the constraint violations of the convexified problem (the stored constraint matrix) at var_vals.
    * @details Only the NLP-variable block of var_vals is read. Rows are weighted by the weights read at the last
-   * convexify(), so at the convexify point the result equals getExactConstraintViolations().
+   * convexify(), so at the convexify point the result equals getExactConstraintViolations(). Depends only on var_vals
+   * and the last convexify(), not on the current variables.
    * @param var_vals Point at which the violations are evaluated, size num_qp_vars.
    */
   virtual ConstraintViolations

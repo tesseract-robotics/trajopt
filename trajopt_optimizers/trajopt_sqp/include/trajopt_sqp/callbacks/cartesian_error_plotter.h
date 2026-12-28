@@ -38,6 +38,7 @@ namespace trajopt_sqp
 /**
  * @brief SQPCallback the error of a CartPosConstraint. It plots an axis at the target and the current position with an
  * arrow between them
+ * @details Acts only on a new iterate (SQPResults::isNewIterate()): the initial point or an accepted trial
  */
 class CartesianErrorPlottingCallback : public SQPCallback
 {

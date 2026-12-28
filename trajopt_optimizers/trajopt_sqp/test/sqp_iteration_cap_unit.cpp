@@ -81,14 +81,18 @@ std::shared_ptr<trajopt_sqp::TrajOptQPProblem> makeProblem(std::optional<double>
 
 trajopt_sqp::TrustRegionSQPSolver makeSolver() { return { std::make_shared<trajopt_sqp::OSQPEigenSolver>() }; }
 
-/** @brief Stop the optimization after every QP solve */
+/** @brief Stop the optimization at every call from overall iteration stop_from on */
 class StopCallback : public trajopt_sqp::SQPCallback
 {
 public:
-  bool execute(const trajopt_sqp::QPProblem& /*problem*/, const trajopt_sqp::SQPResults& /*sqp_results*/) override
+  explicit StopCallback(int stop_from = 0) : stop_from_(stop_from) {}
+  bool execute(const trajopt_sqp::QPProblem& /*problem*/, const trajopt_sqp::SQPResults& sqp_results) override
   {
-    return false;
+    return sqp_results.overall_iteration < stop_from_;
   }
+
+private:
+  int stop_from_;
 };
 }  // namespace
 
@@ -171,11 +175,19 @@ TEST_F(SQPIterationCap, ZeroIterationBudgetEndsWithoutAStep)  // NOLINT
 
 TEST_F(SQPIterationCap, CallbackStopEndsTheSolve)  // NOLINT
 {
-  // An infeasible problem, so that neither the limit nor a converged iterate can end the solve first
+  // A callback stop at the initial point ends the solve before the first QP
   auto solver = makeSolver();
   solver.registerCallback(std::make_shared<StopCallback>());
   solver.solve(makeProblem(0.5));
   EXPECT_EQ(solver.getStatus(), SQPStatus::kStoppedByCallback);
-  EXPECT_EQ(solver.getResults().overall_iteration, 1);
+  EXPECT_EQ(solver.getResults().overall_iteration, 0);
   EXPECT_EQ(solver.getResults().penalty_iteration, 0);
+
+  // A stop after the first evaluated trial ends the solve there
+  auto solver1 = makeSolver();
+  solver1.registerCallback(std::make_shared<StopCallback>(1));
+  solver1.solve(makeProblem(0.5));
+  EXPECT_EQ(solver1.getStatus(), SQPStatus::kStoppedByCallback);
+  EXPECT_EQ(solver1.getResults().overall_iteration, 1);
+  EXPECT_EQ(solver1.getResults().penalty_iteration, 0);
 }
