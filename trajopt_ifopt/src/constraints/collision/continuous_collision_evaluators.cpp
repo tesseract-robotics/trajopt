@@ -37,38 +37,29 @@ namespace trajopt_ifopt
 thread_local tesseract::common::LinkIdTransformMap ContinuousCollisionEvaluator::transforms_cache0;  // NOLINT
 thread_local tesseract::common::LinkIdTransformMap ContinuousCollisionEvaluator::transforms_cache1;  // NOLINT
 
-LVSContinuousCollisionEvaluator::LVSContinuousCollisionEvaluator(
+ContinuousCollisionEvaluator::ContinuousCollisionEvaluator(
     std::shared_ptr<const tesseract::kinematics::JointGroup> manip,
     std::shared_ptr<const tesseract::environment::Environment> env,
     const trajopt_common::TrajOptCollisionConfig& collision_config,
     bool dynamic_environment)
   : manip_(std::move(manip))
   , env_(std::move(env))
+  , coeff_data_(collision_config.collision_coeff_data)
+  , margin_buffer_(collision_config.collision_margin_buffer)
   , collision_check_config_(collision_config.collision_check_config)
-  , dynamic_environment_(dynamic_environment)
 {
-  if (collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::CONTINUOUS &&
-      collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::LVS_CONTINUOUS)
-  {
-    throw std::runtime_error("LVSContinuousCollisionEvaluator, should be configured with CONTINUOUS or LVS_CONTINUOUS");
-  }
-
-  single_timestep_ = (collision_check_config_.type == tesseract::collision::CollisionEvaluatorType::CONTINUOUS);
-
   for (const auto& id : manip_->getActiveLinkIds())
     manip_active_link_ids_.insert(id);
 
   // If the environment is not expected to change, then the cloned state solver may be used each time.
-  if (dynamic_environment_)
+  if (dynamic_environment)
   {
     get_state_fn_ = [&](tesseract::common::LinkIdTransformMap& transforms,
                         const Eigen::Ref<const Eigen::VectorXd>& joint_values) {
       env_->getLinkTransforms(transforms, manip_->getJointIds(), joint_values);
     };
-    for (const auto& id : env_->getActiveLinkIds())
-      env_active_link_ids_.insert(id);
 
-    for (const auto& id : env_active_link_ids_)
+    for (const auto& id : env_->getActiveLinkIds())
       if (manip_active_link_ids_.find(id) == manip_active_link_ids_.end())
         diff_active_link_ids_.insert(id);
   }
@@ -78,31 +69,29 @@ LVSContinuousCollisionEvaluator::LVSContinuousCollisionEvaluator(
                         const Eigen::Ref<const Eigen::VectorXd>& joint_values) {
       manip_->calcFwdKin(transforms, joint_values);
     };
-    env_active_link_ids_ = manip_active_link_ids_;
   }
-
-  std::unique_ptr<tesseract::collision::ContinuousContactManager> contact_manager = env_->getContinuousContactManager();
-  contact_manager->setActiveCollisionObjects(manip_->getActiveLinkIds());
-  contact_manager->applyContactManagerConfig(collision_config.contact_manager_config);
-  // Must make a copy after applying the config but before we increment the margin data
-  margin_data_ = contact_manager->getCollisionMarginData();
-  coeff_data_ = collision_config.collision_coeff_data;
-  margin_buffer_ = collision_config.collision_margin_buffer;
-
-  // Increase the default by the buffer
-  contact_manager->incrementCollisionMargin(margin_buffer_);
-
-  // Each evaluating thread checks on its own clone of the configured manager
-  contact_managers_ =
-      std::make_unique<tesseract::collision::PerThreadContinuousContactManager>(std::move(contact_manager));
 }
 
-void LVSContinuousCollisionEvaluator::calcCollisionData(trajopt_common::CollisionCacheData& collision_data,
-                                                        const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
-                                                        const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
-                                                        bool vars0_fixed,
-                                                        bool vars1_fixed,
-                                                        std::size_t max_allowed)
+template <typename ContactManagerT>
+void ContinuousCollisionEvaluator::configureContactManager(
+    ContactManagerT& contact_manager,
+    const trajopt_common::TrajOptCollisionConfig& collision_config)
+{
+  contact_manager.setActiveCollisionObjects(manip_->getActiveLinkIds());
+  contact_manager.applyContactManagerConfig(collision_config.contact_manager_config);
+  // Must make a copy after applying the config but before we increment the margin data
+  margin_data_ = contact_manager.getCollisionMarginData();
+
+  // Increase the default by the buffer
+  contact_manager.incrementCollisionMargin(margin_buffer_);
+}
+
+void ContinuousCollisionEvaluator::calcCollisionData(trajopt_common::CollisionCacheData& collision_data,
+                                                     const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
+                                                     const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
+                                                     bool vars0_fixed,
+                                                     bool vars1_fixed,
+                                                     std::size_t max_allowed)
 {
   collision_data.contact_results_map.clear();
   collision_data.gradient_results_sets.clear();
@@ -123,7 +112,6 @@ void LVSContinuousCollisionEvaluator::calcCollisionData(trajopt_common::Collisio
         pair.first,
         pair.second,
         coeff,
-        /*is_continuous=*/true,
         [&](trajopt_common::GradientResults& grad, const tesseract::collision::ContactResult& dist_result) {
           trajopt_common::getGradient(grad, dof_vals0, dof_vals1, dist_result, margin, margin_buffer_, *manip_);
         });
@@ -143,6 +131,63 @@ void LVSContinuousCollisionEvaluator::calcCollisionData(trajopt_common::Collisio
     std::sort(collision_data.gradient_results_sets.begin(), collision_data.gradient_results_sets.end(), cmp);
     // (Optional future tweak: partial_sort + erase to keep only top bounds_size)
   }
+}
+
+void ContinuousCollisionEvaluator::filterContacts(tesseract::collision::ContactResultMap::PairType& pair,
+                                                  bool vars0_fixed,
+                                                  bool vars1_fixed) const
+{
+  // Remove pairs with zero coeffs
+  if (coeff_data_.hasZeroCoeff(pair.first))
+  {
+    pair.second.clear();
+    return;
+  }
+
+  // Contains the contact distance threshold and coefficient for the given link pair
+  const double margin = margin_data_.getCollisionMargin(pair.first);
+
+  // Don't include contacts at the fixed state
+  trajopt_common::removeInvalidContactResults(pair.second, margin, margin_buffer_, vars0_fixed, vars1_fixed);
+}
+
+double ContinuousCollisionEvaluator::getCollisionMarginBuffer() const { return margin_buffer_; }
+
+const tesseract::common::CollisionMarginData& ContinuousCollisionEvaluator::getCollisionMarginData() const
+{
+  return margin_data_;
+}
+
+const trajopt_common::CollisionCoeffData& ContinuousCollisionEvaluator::getCollisionCoeffData() const
+{
+  return coeff_data_;
+}
+
+const tesseract::kinematics::JointGroup& ContinuousCollisionEvaluator::getJointGroup() const { return *manip_; }
+
+//////////////////////////////////////////
+
+LVSContinuousCollisionEvaluator::LVSContinuousCollisionEvaluator(
+    std::shared_ptr<const tesseract::kinematics::JointGroup> manip,
+    std::shared_ptr<const tesseract::environment::Environment> env,
+    const trajopt_common::TrajOptCollisionConfig& collision_config,
+    bool dynamic_environment)
+  : ContinuousCollisionEvaluator(std::move(manip), std::move(env), collision_config, dynamic_environment)
+{
+  if (collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::CONTINUOUS &&
+      collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::LVS_CONTINUOUS)
+  {
+    throw std::runtime_error("LVSContinuousCollisionEvaluator, should be configured with CONTINUOUS or LVS_CONTINUOUS");
+  }
+
+  single_timestep_ = (collision_check_config_.type == tesseract::collision::CollisionEvaluatorType::CONTINUOUS);
+
+  std::unique_ptr<tesseract::collision::ContinuousContactManager> contact_manager = env_->getContinuousContactManager();
+  configureContactManager(*contact_manager, collision_config);
+
+  // Each evaluating thread checks on its own clone of the configured manager
+  contact_managers_ =
+      std::make_unique<tesseract::collision::PerThreadContinuousContactManager>(std::move(contact_manager));
 }
 
 void LVSContinuousCollisionEvaluator::calcCollisionsHelper(tesseract::collision::ContactResultMap& dist_results,
@@ -167,20 +212,8 @@ void LVSContinuousCollisionEvaluator::calcCollisionsHelper(tesseract::collision:
     contact_manager.setCollisionObjectsTransform(diff_active_link_ids_, transforms_cache0);
   }
 
-  // Create filter
-  // Don't include contacts at the fixed state
-  // Don't include contacts with zero coeffs
   auto filter = [this, vars0_fixed, vars1_fixed](tesseract::collision::ContactResultMap::PairType& pair) {
-    // Remove pairs with zero coeffs
-    if (coeff_data_.hasZeroCoeff(pair.first))
-    {
-      pair.second.clear();
-      return;
-    }
-
-    // Contains the contact distance threshold and coefficient for the given link pair
-    const double margin = margin_data_.getCollisionMargin(pair.first);
-    trajopt_common::removeInvalidContactResults(pair.second, margin, margin_buffer_, vars0_fixed, vars1_fixed);
+    filterContacts(pair, vars0_fixed, vars1_fixed);
   };
 
   if (!single_timestep_ && dist > collision_check_config_.longest_valid_segment_length)
@@ -230,20 +263,6 @@ void LVSContinuousCollisionEvaluator::calcCollisionsHelper(tesseract::collision:
   }
 }
 
-double LVSContinuousCollisionEvaluator::getCollisionMarginBuffer() const { return margin_buffer_; }
-
-const tesseract::common::CollisionMarginData& LVSContinuousCollisionEvaluator::getCollisionMarginData() const
-{
-  return margin_data_;
-}
-
-const trajopt_common::CollisionCoeffData& LVSContinuousCollisionEvaluator::getCollisionCoeffData() const
-{
-  return coeff_data_;
-}
-
-const tesseract::kinematics::JointGroup& LVSContinuousCollisionEvaluator::getJointGroup() const { return *manip_; }
-
 //////////////////////////////////////////
 
 LVSDiscreteCollisionEvaluator::LVSDiscreteCollisionEvaluator(
@@ -251,102 +270,17 @@ LVSDiscreteCollisionEvaluator::LVSDiscreteCollisionEvaluator(
     std::shared_ptr<const tesseract::environment::Environment> env,
     const trajopt_common::TrajOptCollisionConfig& collision_config,
     bool dynamic_environment)
-  : manip_(std::move(manip))
-  , env_(std::move(env))
-  , collision_check_config_(collision_config.collision_check_config)
-  , dynamic_environment_(dynamic_environment)
+  : ContinuousCollisionEvaluator(std::move(manip), std::move(env), collision_config, dynamic_environment)
 {
   if (collision_check_config_.type != tesseract::collision::CollisionEvaluatorType::LVS_DISCRETE)
     throw std::runtime_error("LVSDiscreteCollisionEvaluator, should be configured with LVS_DISCRETE");
 
-  for (const auto& id : manip_->getActiveLinkIds())
-    manip_active_link_ids_.insert(id);
-
-  // If the environment is not expected to change, then the cloned state solver may be used each time.
-  if (dynamic_environment_)
-  {
-    get_state_fn_ = [&](tesseract::common::LinkIdTransformMap& transforms,
-                        const Eigen::Ref<const Eigen::VectorXd>& joint_values) {
-      env_->getLinkTransforms(transforms, manip_->getJointIds(), joint_values);
-    };
-    for (const auto& id : env_->getActiveLinkIds())
-      env_active_link_ids_.insert(id);
-
-    for (const auto& id : env_active_link_ids_)
-      if (manip_active_link_ids_.find(id) == manip_active_link_ids_.end())
-        diff_active_link_ids_.insert(id);
-  }
-  else
-  {
-    get_state_fn_ = [&](tesseract::common::LinkIdTransformMap& transforms,
-                        const Eigen::Ref<const Eigen::VectorXd>& joint_values) {
-      manip_->calcFwdKin(transforms, joint_values);
-    };
-    env_active_link_ids_ = manip_active_link_ids_;
-  }
-
   std::unique_ptr<tesseract::collision::DiscreteContactManager> contact_manager = env_->getDiscreteContactManager();
-  contact_manager->setActiveCollisionObjects(manip_->getActiveLinkIds());
-  contact_manager->applyContactManagerConfig(collision_config.contact_manager_config);
-  // Must make a copy after applying the config but before we increment the margin data
-  margin_data_ = contact_manager->getCollisionMarginData();
-  coeff_data_ = collision_config.collision_coeff_data;
-  margin_buffer_ = collision_config.collision_margin_buffer;
-
-  // Increase the default by the buffer
-  contact_manager->incrementCollisionMargin(margin_buffer_);
+  configureContactManager(*contact_manager, collision_config);
 
   // Each evaluating thread checks on its own clone of the configured manager
   contact_managers_ =
       std::make_unique<tesseract::collision::PerThreadDiscreteContactManager>(std::move(contact_manager));
-}
-
-void LVSDiscreteCollisionEvaluator::calcCollisionData(trajopt_common::CollisionCacheData& collision_data,
-                                                      const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
-                                                      const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
-                                                      bool vars0_fixed,
-                                                      bool vars1_fixed,
-                                                      std::size_t max_allowed)
-{
-  collision_data.contact_results_map.clear();
-  collision_data.gradient_results_sets.clear();
-  calcCollisionsHelper(collision_data.contact_results_map, dof_vals0, dof_vals1, vars0_fixed, vars1_fixed);
-
-  // If max allowed is not set gradient data is computed
-  if (max_allowed <= 0)
-    return;
-
-  collision_data.gradient_results_sets.reserve(static_cast<std::size_t>(collision_data.contact_results_map.count()));
-  for (const auto& pair : collision_data.contact_results_map)
-  {
-    const double coeff = coeff_data_.getCollisionCoeff(pair.first);
-    const double margin = margin_data_.getCollisionMargin(pair.first);
-
-    trajopt_common::appendGradientResultsSets(
-        collision_data.gradient_results_sets,
-        pair.first,
-        pair.second,
-        coeff,
-        /*is_continuous=*/true,
-        [&](trajopt_common::GradientResults& grad, const tesseract::collision::ContactResult& dist_result) {
-          trajopt_common::getGradient(grad, dof_vals0, dof_vals1, dist_result, margin, margin_buffer_, *manip_);
-        });
-  }
-
-  if (collision_data.gradient_results_sets.size() > max_allowed)
-  {
-    auto cmp = [vars0_fixed, vars1_fixed](const trajopt_common::GradientResultsSet& a,
-                                          const trajopt_common::GradientResultsSet& b) {
-      if (!vars0_fixed && !vars1_fixed)
-        return a.getMaxErrorWithBuffer() > b.getMaxErrorWithBuffer();
-      if (!vars0_fixed)
-        return a.getMaxErrorWithBufferT0() > b.getMaxErrorWithBufferT0();
-      return a.getMaxErrorWithBufferT1() > b.getMaxErrorWithBufferT1();
-    };
-
-    std::sort(collision_data.gradient_results_sets.begin(), collision_data.gradient_results_sets.end(), cmp);
-    // Same optional partial_sort+erase idea as above.
-  }
 }
 
 void LVSDiscreteCollisionEvaluator::calcCollisionsHelper(tesseract::collision::ContactResultMap& dist_results,
@@ -366,22 +300,8 @@ void LVSDiscreteCollisionEvaluator::calcCollisionsHelper(tesseract::collision::C
     contact_manager.setCollisionObjectsTransform(diff_active_link_ids_, transforms_cache0);
   }
 
-  // Create filter
-  // Don't include contacts at the fixed state
-  // Don't include contacts with zero coeffs
   auto filter = [this, vars0_fixed, vars1_fixed](tesseract::collision::ContactResultMap::PairType& pair) {
-    // Remove pairs with zero coeffs
-    if (coeff_data_.hasZeroCoeff(pair.first))
-    {
-      pair.second.clear();
-      return;
-    }
-
-    // Contains the contact distance threshold and coefficient for the given link pair
-    const double margin = margin_data_.getCollisionMargin(pair.first);
-
-    // Don't include contacts at the fixed state
-    trajopt_common::removeInvalidContactResults(pair.second, margin, margin_buffer_, vars0_fixed, vars1_fixed);
+    filterContacts(pair, vars0_fixed, vars1_fixed);
   };
 
   // The first step is to see if the distance between two states is larger than the longest valid segment. If larger
@@ -422,19 +342,5 @@ void LVSDiscreteCollisionEvaluator::calcCollisionsHelper(tesseract::collision::C
     contacts.clear();
   }
 }
-
-double LVSDiscreteCollisionEvaluator::getCollisionMarginBuffer() const { return margin_buffer_; }
-
-const tesseract::common::CollisionMarginData& LVSDiscreteCollisionEvaluator::getCollisionMarginData() const
-{
-  return margin_data_;
-}
-
-const trajopt_common::CollisionCoeffData& LVSDiscreteCollisionEvaluator::getCollisionCoeffData() const
-{
-  return coeff_data_;
-}
-
-const tesseract::kinematics::JointGroup& LVSDiscreteCollisionEvaluator::getJointGroup() const { return *manip_; }
 
 }  // namespace trajopt_ifopt

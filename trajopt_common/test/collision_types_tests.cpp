@@ -149,7 +149,6 @@ TEST(GradientResultsSetsUnit, GroupsContactsByShapePair)  // NOLINT
       link_pair,
       contacts,
       /*coeff=*/5.0,
-      /*is_continuous=*/true,
       [](trajopt_common::GradientResults& grad, const tesseract::collision::ContactResult& contact) {
         grad.error = contact.distance;
       });
@@ -159,7 +158,6 @@ TEST(GradientResultsSetsUnit, GroupsContactsByShapePair)  // NOLINT
   {
     EXPECT_EQ(set.key, link_pair);
     EXPECT_DOUBLE_EQ(set.coeff, 5.0);
-    EXPECT_TRUE(set.is_continuous);
     EXPECT_TRUE(members.find(set.shape_key) == members.end());
     for (const auto& result : set.results)
       members[set.shape_key].push_back(result.error);
