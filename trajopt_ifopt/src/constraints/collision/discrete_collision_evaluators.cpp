@@ -118,7 +118,6 @@ void SingleTimestepCollisionEvaluator::calcCollisions(trajopt_common::CollisionC
         pair.first,
         pair.second,
         coeff,
-        /*is_continuous=*/false,
         [&](trajopt_common::GradientResults& grad, const tesseract::collision::ContactResult& dist_result) {
           trajopt_common::getGradient(grad, dof_vals, dist_result, margin, margin_buffer_, *manip_);
         });

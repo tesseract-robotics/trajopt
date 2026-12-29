@@ -291,12 +291,6 @@ struct GradientResultsSet
   double coeff{ 1 };
 
   /**
-   * @brief Indicate if this set is from a continuous contact checker
-   * @details If false, the data is from a discrete contact checker
-   */
-  bool is_continuous{ false };
-
-  /**
    * @brief The max errors
    * @details
    *   [0] Errors related to LinkA

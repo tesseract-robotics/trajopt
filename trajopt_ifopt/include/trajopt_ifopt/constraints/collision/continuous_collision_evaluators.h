@@ -57,7 +57,6 @@ public:
   using Ptr = std::shared_ptr<ContinuousCollisionEvaluator>;
   using ConstPtr = std::shared_ptr<const ContinuousCollisionEvaluator>;
 
-  ContinuousCollisionEvaluator() = default;
   virtual ~ContinuousCollisionEvaluator() = default;
   ContinuousCollisionEvaluator(const ContinuousCollisionEvaluator&) = delete;
   ContinuousCollisionEvaluator& operator=(const ContinuousCollisionEvaluator&) = delete;
@@ -72,38 +71,68 @@ public:
    * @return Collision cache data. If a cache does not exist for the provided joint values it evaluates and stores the
    * data.
    */
-  virtual void calcCollisionData(trajopt_common::CollisionCacheData& collision_data,
-                                 const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
-                                 const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
-                                 bool vars0_fixed,
-                                 bool vars1_fixed,
-                                 std::size_t max_allowed) = 0;
+  void calcCollisionData(trajopt_common::CollisionCacheData& collision_data,
+                         const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
+                         const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
+                         bool vars0_fixed,
+                         bool vars1_fixed,
+                         std::size_t max_allowed);
 
   /**
    * @brief Get the collision margin buffer
    * @return The collision margin buffer
    */
-  virtual double getCollisionMarginBuffer() const = 0;
+  double getCollisionMarginBuffer() const;
 
   /**
    * @brief Get the collision margin information.
    * @return Collision margin information
    */
-  virtual const tesseract::common::CollisionMarginData& getCollisionMarginData() const = 0;
+  const tesseract::common::CollisionMarginData& getCollisionMarginData() const;
 
   /**
    * @brief Get the collision coefficient information.
    * @return Collision coefficient information
    */
-  virtual const trajopt_common::CollisionCoeffData& getCollisionCoeffData() const = 0;
+  const trajopt_common::CollisionCoeffData& getCollisionCoeffData() const;
 
   /**
    * @brief Get the joint group
    * @return The joint group
    */
-  virtual const tesseract::kinematics::JointGroup& getJointGroup() const = 0;
+  const tesseract::kinematics::JointGroup& getJointGroup() const;
 
 protected:
+  ContinuousCollisionEvaluator(std::shared_ptr<const tesseract::kinematics::JointGroup> manip,
+                               std::shared_ptr<const tesseract::environment::Environment> env,
+                               const trajopt_common::TrajOptCollisionConfig& collision_config,
+                               bool dynamic_environment);
+
+  /** @brief Configure the derived class's contact manager and set margin_data_ from it */
+  template <typename ContactManagerT>
+  void configureContactManager(ContactManagerT& contact_manager,
+                               const trajopt_common::TrajOptCollisionConfig& collision_config);
+
+  /** @brief Find the contacts between the two states */
+  virtual void calcCollisionsHelper(tesseract::collision::ContactResultMap& dist_results,
+                                    const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
+                                    const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
+                                    bool vars0_fixed,
+                                    bool vars1_fixed) = 0;
+
+  /** @brief Remove a link pair's contacts that are at a fixed state, out of range or have a zero coeff */
+  void filterContacts(tesseract::collision::ContactResultMap::PairType& pair, bool vars0_fixed, bool vars1_fixed) const;
+
+  std::shared_ptr<const tesseract::kinematics::JointGroup> manip_;
+  std::shared_ptr<const tesseract::environment::Environment> env_;
+  tesseract::common::CollisionMarginData margin_data_;
+  trajopt_common::CollisionCoeffData coeff_data_;
+  double margin_buffer_{ 0.0 };
+  tesseract::collision::CollisionCheckConfig collision_check_config_;
+  std::unordered_set<tesseract::common::LinkId> manip_active_link_ids_;
+  std::unordered_set<tesseract::common::LinkId> diff_active_link_ids_;
+  GetStateFn get_state_fn_;
+
   static thread_local tesseract::common::LinkIdTransformMap transforms_cache0;  // NOLINT
   static thread_local tesseract::common::LinkIdTransformMap transforms_cache1;  // NOLINT
 };
@@ -126,45 +155,15 @@ public:
                                   const trajopt_common::TrajOptCollisionConfig& collision_config,
                                   bool dynamic_environment = false);
 
-  void calcCollisionData(trajopt_common::CollisionCacheData& collision_data,
-                         const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
-                         const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
-                         bool vars0_fixed,
-                         bool vars1_fixed,
-                         std::size_t max_allowed) override final;
-
-  double getCollisionMarginBuffer() const override final;
-
-  const tesseract::common::CollisionMarginData& getCollisionMarginData() const override final;
-
-  const trajopt_common::CollisionCoeffData& getCollisionCoeffData() const override final;
-
-  const tesseract::kinematics::JointGroup& getJointGroup() const override final;
-
 private:
-  std::shared_ptr<const tesseract::kinematics::JointGroup> manip_;
-  std::shared_ptr<const tesseract::environment::Environment> env_;
-  tesseract::common::CollisionMarginData margin_data_;
-  trajopt_common::CollisionCoeffData coeff_data_;
-  double margin_buffer_{ 0.0 };
-  tesseract::collision::CollisionCheckConfig collision_check_config_;
   bool single_timestep_{ false };
-  std::unordered_set<tesseract::common::LinkId> env_active_link_ids_;
-  std::unordered_set<tesseract::common::LinkId> manip_active_link_ids_;
-  std::unordered_set<tesseract::common::LinkId> diff_active_link_ids_;
-  GetStateFn get_state_fn_;
-  bool dynamic_environment_;
   std::unique_ptr<tesseract::collision::PerThreadContinuousContactManager> contact_managers_;
-
-  std::shared_ptr<const trajopt_common::CollisionCacheData>
-  calcCollisionsCacheDataHelper(const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
-                                const Eigen::Ref<const Eigen::VectorXd>& dof_vals1);
 
   void calcCollisionsHelper(tesseract::collision::ContactResultMap& dist_results,
                             const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
                             const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
                             bool vars0_fixed,
-                            bool vars1_fixed);
+                            bool vars1_fixed) override final;
 };
 
 /**
@@ -184,44 +183,14 @@ public:
                                 const trajopt_common::TrajOptCollisionConfig& collision_config,
                                 bool dynamic_environment = false);
 
-  void calcCollisionData(trajopt_common::CollisionCacheData& collision_data,
-                         const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
-                         const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
-                         bool vars0_fixed,
-                         bool vars1_fixed,
-                         std::size_t max_allowed) override final;
-
-  double getCollisionMarginBuffer() const override final;
-
-  const tesseract::common::CollisionMarginData& getCollisionMarginData() const override final;
-
-  const trajopt_common::CollisionCoeffData& getCollisionCoeffData() const override final;
-
-  const tesseract::kinematics::JointGroup& getJointGroup() const override final;
-
 private:
-  std::shared_ptr<const tesseract::kinematics::JointGroup> manip_;
-  std::shared_ptr<const tesseract::environment::Environment> env_;
-  tesseract::common::CollisionMarginData margin_data_;
-  trajopt_common::CollisionCoeffData coeff_data_;
-  double margin_buffer_{ 0.0 };
-  tesseract::collision::CollisionCheckConfig collision_check_config_;
-  std::unordered_set<tesseract::common::LinkId> env_active_link_ids_;
-  std::unordered_set<tesseract::common::LinkId> manip_active_link_ids_;
-  std::unordered_set<tesseract::common::LinkId> diff_active_link_ids_;
-  GetStateFn get_state_fn_;
-  bool dynamic_environment_;
   std::unique_ptr<tesseract::collision::PerThreadDiscreteContactManager> contact_managers_;
-
-  std::shared_ptr<const trajopt_common::CollisionCacheData>
-  calcCollisionsCacheDataHelper(const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
-                                const Eigen::Ref<const Eigen::VectorXd>& dof_vals1);
 
   void calcCollisionsHelper(tesseract::collision::ContactResultMap& dist_results,
                             const Eigen::Ref<const Eigen::VectorXd>& dof_vals0,
                             const Eigen::Ref<const Eigen::VectorXd>& dof_vals1,
                             bool vars0_fixed,
-                            bool vars1_fixed);
+                            bool vars1_fixed) override final;
 };
 }  // namespace trajopt_ifopt
 #endif  // TRAJOPT_IFOPT_CONTINUOUS_COLLISION_EVALUATOR_H

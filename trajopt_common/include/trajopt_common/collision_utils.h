@@ -58,7 +58,6 @@ ShapePairKey getShapePairKey(const tesseract::collision::ContactResult& contact)
  * @param link_pair The link pair the contacts belong to
  * @param contacts The contacts of the link pair
  * @param coeff The collision coeff of the link pair
- * @param is_continuous Indicate if the contacts are from a continuous contact checker
  * @param calc_gradient Called as calc_gradient(GradientResults&, const ContactResult&) to fill in the gradient
  * results of a contact
  */
@@ -67,7 +66,6 @@ void appendGradientResultsSets(std::vector<GradientResultsSet>& sets,
                                const tesseract::common::LinkIdPair& link_pair,
                                const tesseract::collision::ContactResultVector& contacts,
                                double coeff,
-                               bool is_continuous,
                                const CalcGradientFn& calc_gradient)
 {
   std::map<ShapePairKey, GradientResultsSet> shape_grs;
@@ -83,7 +81,6 @@ void appendGradientResultsSets(std::vector<GradientResultsSet>& sets,
       grs.key = link_pair;
       grs.shape_key = shape_key;
       grs.coeff = coeff;
-      grs.is_continuous = is_continuous;
       grs.results.reserve(contacts.size());
     }
 
