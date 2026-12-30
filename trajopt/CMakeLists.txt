@@ -16,8 +16,6 @@ find_package(trajopt_common REQUIRED)
 find_package(tesseract REQUIRED COMPONENTS common environment visualization)
 if(NOT TARGET JsonCpp::JsonCpp)
   find_package(jsoncpp REQUIRED)
-elseif(NOT TARGET jsoncpp_lib)
-  add_library(jsoncpp_lib ALIAS JsonCpp::JsonCpp)
 endif()
 find_package(ros_industrial_cmake_boilerplate REQUIRED)
 
@@ -47,7 +45,7 @@ target_link_libraries(
          tesseract::visualization
          Boost::boost
          Eigen3::Eigen
-         jsoncpp_lib)
+         JsonCpp::JsonCpp)
 target_compile_definitions(${PROJECT_NAME} PRIVATE ${TRAJOPT_COMPILE_DEFINITIONS_PRIVATE})
 target_compile_definitions(${PROJECT_NAME} PUBLIC ${TRAJOPT_COMPILE_DEFINITIONS_PUBLIC})
 target_cxx_version(${PROJECT_NAME} PUBLIC VERSION ${TRAJOPT_CXX_VERSION})
